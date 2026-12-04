@@ -41,6 +41,23 @@ type IngestLog struct {
 	Result      string
 }
 
+type NutritionEntry struct {
+	ID         int64
+	LoggedAt   string
+	LocalDate  string
+	Name       sql.NullString
+	Meal       sql.NullString
+	Calories   sql.NullFloat64
+	ProteinG   sql.NullFloat64
+	CarbsG     sql.NullFloat64
+	FatG       sql.NullFloat64
+	Source     string
+	ExternalID sql.NullString
+	DedupeKey  string
+	CreatedAt  string
+	UpdatedAt  string
+}
+
 type Setting struct {
 	Key       string
 	Value     string

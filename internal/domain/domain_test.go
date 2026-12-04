@@ -429,3 +429,71 @@ func TestValidateGoalClear(t *testing.T) {
 		t.Errorf("kind none accepted or unhelpful: %v", err)
 	}
 }
+
+func TestLogicalDate(t *testing.T) {
+	chicago := mustLoc(t, "America/Chicago")
+	at := func(y int, m time.Month, d, h, mi int) time.Time { return time.Date(y, m, d, h, mi, 0, 0, chicago) }
+	tests := []struct {
+		name   string
+		t      time.Time
+		offset int
+		want   string
+	}{
+		{"midnight boundary", at(2026, 5, 14, 0, 30), 0, "2026-05-14"},
+		{"before a 04:00 start", at(2026, 5, 14, 3, 59), 240, "2026-05-13"},
+		{"at a 04:00 start", at(2026, 5, 14, 4, 0), 240, "2026-05-14"},
+		{"before a 01:30 start", at(2026, 5, 14, 1, 29), 90, "2026-05-13"},
+		{"first of the month", at(2026, 6, 1, 2, 0), 240, "2026-05-31"},
+		// 2026-03-08 springs forward at 02:00; 03:30 is wall-clock 03:30
+		// even though only 2.5 hours have passed since midnight.
+		{"spring forward", at(2026, 3, 8, 3, 30), 210, "2026-03-08"},
+		{"fall back", at(2026, 11, 1, 1, 30), 120, "2026-10-31"},
+		// 09:00 UTC is 04:00 in Chicago (CDT, UTC-5).
+		{"other zone instant", time.Date(2026, 5, 14, 9, 0, 0, 0, time.UTC), 240, "2026-05-14"},
+		{"other zone instant before start", time.Date(2026, 5, 14, 8, 59, 0, 0, time.UTC), 240, "2026-05-13"},
+	}
+	for _, tt := range tests {
+		if got := LogicalDate(tt.t, chicago, tt.offset).String(); got != tt.want {
+			t.Errorf("%s: LogicalDate(%v, %d) = %s, want %s", tt.name, tt.t, tt.offset, got, tt.want)
+		}
+	}
+}
+
+func TestNutrientsValidateAndTotals(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	tests := []struct {
+		name       string
+		n          Nutrients
+		requireOne bool
+		wantFields []string
+	}{
+		{"ok", Nutrients{Calories: f(250), ProteinG: f(0)}, true, nil},
+		{"empty allowed", Nutrients{}, false, nil},
+		{"empty required", Nutrients{}, true, []string{"e.calories"}},
+		{"negative", Nutrients{ProteinG: f(-1)}, true, []string{"e.protein_g"}},
+		{"too much", Nutrients{Calories: f(20001), FatG: f(2001)}, true, []string{"e.calories", "e.fat_g"}},
+		{"NaN", Nutrients{CarbsG: f(math.NaN())}, true, []string{"e.carbs_g"}},
+	}
+	for _, tt := range tests {
+		var v Validator
+		tt.n.Validate(&v, "e.", tt.requireOne)
+		var got []string
+		var ve *ValidationError
+		if errors.As(v.Err(), &ve) {
+			for _, fe := range ve.Fields {
+				got = append(got, fe.Field)
+			}
+		}
+		if strings.Join(got, ",") != strings.Join(tt.wantFields, ",") {
+			t.Errorf("%s: fields %v, want %v", tt.name, got, tt.wantFields)
+		}
+	}
+
+	var tot NutritionTotals
+	tot.Add(Nutrients{Calories: f(100), ProteinG: f(10)})
+	tot.Add(Nutrients{Calories: f(50.5), FatG: f(3)})
+	tot.Add(Nutrients{})
+	if tot != (NutritionTotals{Calories: 150.5, ProteinG: 10, FatG: 3, Entries: 3}) {
+		t.Errorf("totals = %+v", tot)
+	}
+}

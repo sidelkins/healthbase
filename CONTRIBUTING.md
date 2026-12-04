@@ -17,6 +17,10 @@ make run    # local server on :8080, database in .dev/
 Before opening a pull request, `make test lint` must pass. If you changed
 dependencies, run `make licenses` and update `THIRD_PARTY_LICENSES.md`.
 
+GitHub Actions runs `make test`, `make lint` and `make licenses`, checks that
+`make sqlc` output is committed, and builds the Docker image on every pull
+request.
+
 ## Layout
 
 ```
@@ -72,11 +76,19 @@ idempotent. Write data through the service layer, not the database directly.
 
 ## Adding a file importer
 
-A file importer parses an export (CSV, JSON or ZIP) uploaded to an import
-endpoint, in `internal/importers/<name>` (OpenNutriTracker is the first one).
-Work from the app's documented export format or a real sample, keep a small
-anonymised sample in the package's `testdata/`, and include a test showing that
-importing the same file twice changes nothing.
+A file importer reads an export (CSV, JSON or ZIP) uploaded to
+`POST /v1/import/<name>`. Follow the OpenNutriTracker importer:
+
+1. `internal/importers/<name>` only parses: it turns the file into plain
+   records and knows nothing about the database or time zones. Work from the
+   app's documented export format or a real sample, never guessed field names,
+   and test it with a small anonymised sample.
+2. A service function (see `internal/service/import.go`) maps the records to
+   Healthbase's model and stores them through the same code as the ingest
+   endpoints, using the app's own ids as `external_id`, all in one transaction.
+3. A handler in `internal/httpapi` accepts the multipart upload.
+
+Include a test showing that importing the same file twice changes nothing.
 
 To propose a new source, open a "New integration request" issue first.
 

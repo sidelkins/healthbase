@@ -33,6 +33,12 @@ type StatusToday struct {
 	Steps              MetricStatus `json:"steps"`
 	StepsSource        *string      `json:"steps_source" doc:"Source whose count is used for today; null when there are no steps yet."`
 	StepsPerHourNeeded *float64     `json:"steps_per_hour_needed" doc:"Steps per hour needed for the rest of the day to reach the steps goal, rounded up; 0 when already met. null when there is no min or range goal, or the day is over with steps still remaining."`
+	Calories           MetricStatus `json:"calories" doc:"Energy eaten today in kcal, against the calories_daily goal."`
+	Protein            MetricStatus `json:"protein" doc:"Protein eaten today in grams, against the protein_g_daily goal."`
+	// ProteinPerHourNeeded mirrors StepsPerHourNeeded.
+	ProteinPerHourNeeded *float64   `json:"protein_g_per_hour_needed" doc:"Grams of protein per hour needed for the rest of the day to reach the protein goal, rounded up to 1 decimal; 0 when already met. null when there is no min or range goal, or the day is over with protein still remaining."`
+	NutritionEntries     int        `json:"nutrition_entries" doc:"Nutrition entries counted towards today."`
+	LastNutritionAt      *time.Time `json:"last_nutrition_logged_at" doc:"When the latest entry counted towards today was eaten; null when nothing is logged yet. A long gap may mean meals haven't been logged or synced yet, so calories and protein may be low for that reason."`
 }
 
 // StatusToday computes today's status. It is the main input for nudges.
@@ -66,19 +72,48 @@ func (s *Service) StatusToday(ctx context.Context) (StatusToday, error) {
 		out.StepsSource = &source
 	}
 
-	var stepsGoal *domain.Goal
-	if g, ok := domain.ResolveGoal(goals, domain.MetricStepsDaily, "", today); ok {
-		stepsGoal = &g
-	}
-	st := domain.EvaluateDaily(stepsGoal, float64(steps))
+	st := evaluate(goals, domain.MetricStepsDaily, today, float64(steps))
 	out.Steps = metricStatus(domain.MetricStepsDaily, st)
-	if st.HasGoal && (st.Kind == domain.KindMin || st.Kind == domain.KindRange) {
-		if rate, ok := domain.PerHourNeeded(st.Remaining, left); ok {
-			rate = math.Ceil(rate)
-			out.StepsPerHourNeeded = &rate
+	out.StepsPerHourNeeded = perHourNeeded(st, left, 0)
+
+	days, err := nutritionDays(ctx, s.q, today, today, set.Location, true)
+	if err != nil {
+		return StatusToday{}, err
+	}
+	day := days[0]
+	out.NutritionEntries = day.EntryCount
+	for _, e := range day.Entries {
+		if out.LastNutritionAt == nil || e.LoggedAt.After(*out.LastNutritionAt) {
+			out.LastNutritionAt = &e.LoggedAt
 		}
 	}
+	out.Calories = metricStatus(domain.MetricCaloriesDaily, evaluate(goals, domain.MetricCaloriesDaily, today, day.Calories))
+	protein := evaluate(goals, domain.MetricProteinDaily, today, day.ProteinG)
+	out.Protein = metricStatus(domain.MetricProteinDaily, protein)
+	out.ProteinPerHourNeeded = perHourNeeded(protein, left, 1)
 	return out, nil
+}
+
+func evaluate(goals []domain.Goal, m domain.Metric, day domain.Date, current float64) domain.DailyStatus {
+	if g, ok := domain.ResolveGoal(goals, m, "", day); ok {
+		return domain.EvaluateDaily(&g, current)
+	}
+	return domain.EvaluateDaily(nil, current)
+}
+
+// perHourNeeded is the pace needed to meet a min or range goal in the time
+// left, rounded up to places decimals; nil when it can't be given.
+func perHourNeeded(st domain.DailyStatus, left time.Duration, places int) *float64 {
+	if !st.HasGoal || (st.Kind != domain.KindMin && st.Kind != domain.KindRange) {
+		return nil
+	}
+	rate, ok := domain.PerHourNeeded(st.Remaining, left)
+	if !ok {
+		return nil
+	}
+	p := math.Pow(10, float64(places))
+	rate = math.Ceil(rate*p) / p
+	return &rate
 }
 
 func metricStatus(m domain.Metric, st domain.DailyStatus) MetricStatus {
