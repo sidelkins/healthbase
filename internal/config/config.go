@@ -13,13 +13,14 @@ import (
 	_ "time/tzdata" // embed zoneinfo so time zones never depend on the host or image
 
 	"github.com/sidelkins/healthbase/internal/auth"
+	"github.com/sidelkins/healthbase/internal/domain"
 )
 
 // Defaults.
 const (
 	DefaultListen          = ":8080"
 	DefaultDBPath          = "/data/healthbase.db"
-	DefaultTimezone        = "America/Chicago"
+	DefaultTimezone        = domain.DefaultTimezone
 	DefaultSourceURL       = "https://github.com/sidelkins/healthbase"
 	DefaultOpenGymInterval = 15 * time.Minute
 

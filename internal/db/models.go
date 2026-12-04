@@ -20,6 +20,17 @@ type ChangeLog struct {
 	AfterJson  sql.NullString
 }
 
+type Goal struct {
+	ID            int64
+	Metric        string
+	Kind          string
+	Target        sql.NullFloat64
+	TargetMax     sql.NullFloat64
+	Muscle        sql.NullString
+	EffectiveFrom string
+	CreatedAt     string
+}
+
 type IngestLog struct {
 	ID          int64
 	Source      string
@@ -34,6 +45,22 @@ type Setting struct {
 	Key       string
 	Value     string
 	UpdatedAt string
+}
+
+type StepsDaily struct {
+	Date      string
+	Source    string
+	Steps     int64
+	UpdatedAt string
+}
+
+type StepsDelta struct {
+	ID         int64
+	Source     string
+	DedupeKey  string
+	Date       string
+	Steps      int64
+	ReceivedAt string
 }
 
 type SyncState struct {

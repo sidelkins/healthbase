@@ -2,31 +2,37 @@
 
 // Package service orchestrates the database and the pure domain logic. The
 // REST API, the MCP server and the web UI all call into it, so behaviour is
-// defined in exactly one place.
+// defined in exactly one place. Its request and response types are the wire
+// types of the API.
 package service
 
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"time"
 
 	"github.com/sidelkins/healthbase/internal/clock"
 	"github.com/sidelkins/healthbase/internal/db"
+	"github.com/sidelkins/healthbase/internal/domain"
 )
 
 // IngestLogRetention is how long raw ingest payloads are kept.
 const IngestLogRetention = 30 * 24 * time.Hour
 
-// Setting keys.
-const (
-	SettingTimezone              = "timezone"
-	SettingWeekStart             = "week_start"
-	SettingDayEndHour            = "day_end_hour"
-	SettingSecondaryMuscleCredit = "secondary_muscle_credit"
-	SettingStepsSourcePriority   = "steps_source_priority"
-)
+// Actor identifies who made a change, for the change log.
+type Actor string
+
+// ActorUI is the web UI's admin user.
+const ActorUI Actor = "ui"
+
+// APIActor is a REST API token.
+func APIActor(tokenName string) Actor { return Actor("api:" + tokenName) }
+
+// MCPActor is an MCP client token.
+func MCPActor(tokenName string) Actor { return Actor("mcp:" + tokenName) }
 
 // Service is the application core.
 type Service struct {
@@ -49,21 +55,60 @@ func (s *Service) Ping(ctx context.Context) error {
 	return nil
 }
 
+// inTx runs fn in a transaction. fn must use only the Queries it is given:
+// the pool has a single connection, so touching s.q inside fn would block.
+func (s *Service) inTx(ctx context.Context, fn func(q *db.Queries) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	if err := fn(s.q.WithTx(tx)); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	return nil
+}
+
+// recordChange appends to the audit log. before and after are marshalled to
+// JSON; nil becomes SQL NULL.
+func recordChange(ctx context.Context, q *db.Queries, at time.Time, actor Actor, entity, key string, before, after any) error {
+	toJSON := func(v any) (sql.NullString, error) {
+		if v == nil {
+			return sql.NullString{}, nil
+		}
+		b, err := json.Marshal(v)
+		if err != nil {
+			return sql.NullString{}, err
+		}
+		return sql.NullString{String: string(b), Valid: true}, nil
+	}
+	b, err := toJSON(before)
+	if err != nil {
+		return fmt.Errorf("encode change: %w", err)
+	}
+	a, err := toJSON(after)
+	if err != nil {
+		return fmt.Errorf("encode change: %w", err)
+	}
+	if err := q.InsertChangeLog(ctx, db.InsertChangeLogParams{
+		ChangedAt: db.FormatTime(at), Actor: string(actor), Entity: entity, EntityKey: key, BeforeJson: b, AfterJson: a,
+	}); err != nil {
+		return fmt.Errorf("record change: %w", err)
+	}
+	return nil
+}
+
 // EnsureDefaultSettings writes the default value of every setting that is not
-// yet stored. Existing values are never overwritten, so the timezone from the
+// yet stored. Existing values are never overwritten, so the time zone from the
 // environment only seeds the first start; afterwards the stored setting wins.
 func (s *Service) EnsureDefaultSettings(ctx context.Context, tz *time.Location) error {
 	now := db.FormatTime(s.clock.Now())
-	defaults := []struct{ key, value string }{
-		{SettingTimezone, tz.String()},
-		{SettingWeekStart, "monday"},
-		{SettingDayEndHour, "22"},
-		{SettingSecondaryMuscleCredit, "0.5"},
-		{SettingStepsSourcePriority, ""}, // empty: max across sources
-	}
-	for _, d := range defaults {
-		if err := s.q.InsertSettingIfMissing(ctx, db.InsertSettingIfMissingParams{Key: d.key, Value: d.value, UpdatedAt: now}); err != nil {
-			return fmt.Errorf("seed setting %s: %w", d.key, err)
+	for key, value := range domain.DefaultSettings(tz).Encode() {
+		if err := s.q.InsertSettingIfMissing(ctx, db.InsertSettingIfMissingParams{Key: key, Value: value, UpdatedAt: now}); err != nil {
+			return fmt.Errorf("seed setting %s: %w", key, err)
 		}
 	}
 	return nil

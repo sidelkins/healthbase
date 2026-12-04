@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/sidelkins/healthbase/internal/auth"
+	"github.com/sidelkins/healthbase/internal/service"
 )
 
 // HealthChecker reports whether the service's dependencies are usable.
@@ -26,6 +27,7 @@ type HealthChecker interface {
 type Deps struct {
 	Logger    *slog.Logger
 	Tokens    *auth.TokenSet
+	Service   *service.Service
 	Health    HealthChecker
 	Version   string
 	SourceURL string
@@ -36,6 +38,8 @@ func New(d Deps) http.Handler {
 	r := newRouter(d)
 	api := newAPI(r, d)
 	registerSystem(api, d)
+	registerSteps(api, d)
+	registerGoals(api, d)
 	return r
 }
 
@@ -44,6 +48,7 @@ func newRouter(d Deps) chi.Router {
 	r.Use(middleware.RequestID)
 	r.Use(requestLogger(d.Logger))
 	r.Use(recoverer(d.Logger))
+	r.Use(ingestLog(d.Service, d.Logger))
 	return r
 }
 

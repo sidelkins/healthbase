@@ -117,6 +117,7 @@ func serve(ctx context.Context, getenv func(string) string, logOut io.Writer) er
 		Handler: httpapi.New(httpapi.Deps{
 			Logger:    logger,
 			Tokens:    cfg.Tokens,
+			Service:   svc,
 			Health:    svc,
 			Version:   version,
 			SourceURL: cfg.SourceURL,
