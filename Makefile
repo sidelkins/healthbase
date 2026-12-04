@@ -8,7 +8,10 @@ GO_LICENSES  := github.com/google/go-licenses/v2@v2.0.1
 # Licenses compatible with AGPL-3.0-or-later that dependencies may use.
 ALLOWED_LICENSES := MIT,ISC,BSD-2-Clause,BSD-3-Clause,Apache-2.0,MPL-2.0,Zlib
 
-COMPOSE := docker compose -f deploy/docker-compose.yml
+# deploy/docker-compose.override.yml (gitignored) holds local deployment
+# details such as reverse proxy labels; it is used when present.
+COMPOSE := docker compose -f deploy/docker-compose.yml \
+	$(if $(wildcard deploy/docker-compose.override.yml),-f deploy/docker-compose.override.yml)
 UID     := $(shell id -u)
 GID     := $(shell id -g)
 TTY     := $(shell [ -t 0 ] && echo -it)

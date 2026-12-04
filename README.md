@@ -62,8 +62,12 @@ docker compose ps  # STATUS should become "healthy"
 ```
 
 No port is published by default: point your reverse proxy at the
-`healthbased` service on port 8080 (see the commented Traefik and Caddy labels
-in `deploy/docker-compose.yml`), or uncomment the `ports` line for local access.
+`healthbased` service on port 8080, or uncomment the `ports` line for local
+access. Keep deployment-specific settings such as proxy labels and networks in
+`deploy/docker-compose.override.yml`, which is gitignored and picked up
+automatically by `make up` and by `docker compose` run from `deploy/`. Copy
+[`deploy/docker-compose.override.example.yml`](deploy/docker-compose.override.example.yml)
+for a caddy-docker-proxy setup; Traefik labels are in `deploy/docker-compose.yml`.
 
 ### Creating a token
 

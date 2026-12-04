@@ -1,0 +1,20 @@
+# Local deployment settings that don't belong in the repository. Copy this file
+# to docker-compose.override.yml (gitignored) and adjust it. `make up`, and
+# `docker compose` run from this directory, merge it into docker-compose.yml.
+#
+# This example routes a hostname to Healthbase through caddy-docker-proxy
+# (github.com/lucaslorentz/caddy-docker-proxy), which watches container labels.
+# For Traefik, see the labels in docker-compose.yml.
+services:
+  healthbased:
+    networks:
+      - default
+      - proxy
+    labels:
+      caddy: health.example.com
+      caddy.reverse_proxy: "{{upstreams 8080}}"
+
+networks:
+  proxy:
+    external: true
+    name: caddy # your proxy's Docker network
