@@ -29,11 +29,13 @@ Available now:
   settings change is recorded with who made it
 - `GET /v1/status/today`: goal, current, remaining or headroom, time left and
   the pace needed, computed in your time zone (DST-aware)
+- Apple Health steps from an iPhone through an iOS Shortcuts automation
+  ([setup guide](docs/ios-shortcut.md))
 
 Planned (see [Roadmap](#roadmap)):
 
 - Nutrition from OpenNutriTracker exports and quick-add, lifting sets from
-  openGym, and a ready-made Apple Health steps automation
+  openGym
 - `GET /v1/lifting/week-delta` for lifting nudges
 - MCP server (Streamable HTTP) exposing the same capabilities as the REST API
 - Small admin web UI for goals, settings and exercise mapping
@@ -166,9 +168,10 @@ curl -s -X POST localhost:8080/v1/ingest/steps \
 - The day's effective count is the highest across sources, unless the
   `steps_source_priority` setting lists sources to prefer.
 
-A ready-made Apple Health automation and an adapter for Health Auto Export's
-JSON format are planned; until then, any automation that can send the JSON
-above works.
+To send Apple Health steps from an iPhone, follow
+[docs/ios-shortcut.md](docs/ios-shortcut.md). It sets up an iOS Shortcuts
+automation that posts the day's total a few times a day; no extra app is
+needed.
 
 ### Status
 
@@ -279,6 +282,7 @@ must offer its source to its users; set `HEALTHBASE_SOURCE_URL` so
   - [x] `PUT /v1/goals`, `GET /v1/goals`, `GET/PUT /v1/settings`, change log with actor
   - [x] `GET /v1/status/today` (steps), `GET /v1/steps`
   - [x] API responses validated against the generated OpenAPI spec in tests
+  - [x] Apple Health steps through an iOS Shortcuts automation ([guide](docs/ios-shortcut.md))
 
 ### In progress
 
@@ -289,7 +293,6 @@ must offer its source to its users; set `HEALTHBASE_SOURCE_URL` so
 - [ ] **Phase 4: Lifting**: exercises and muscle mapping, seed file of ~100 lifts, sets ingest, `week-delta`, openGym adapter
 - [ ] **Phase 5: MCP server** sharing the service layer with REST (including a `clear_goal` tool), OpenAPI polish, agent and iOS Shortcut examples
 - [ ] **Phase 6: Web UI**: login, dashboard, goals with history and change log, settings, exercise mapping
-- [ ] Health Auto Export adapter for steps (waiting for a sample payload)
 
 ### Ideas / help wanted
 
@@ -301,6 +304,9 @@ issues exist for them yet.
   and fat from Apple Health (`source=apple_health`) into nutrition entries, plus
   a `nutrition_source_priority` setting to reconcile the same meal arriving
   from two routes. Builds on the phase 2 steps automation.
+- [ ] **Health Auto Export** adapter: an alternative to the Shortcuts
+  automation that syncs in the background and covers more metrics. Needs a
+  sample of the app's JSON before an adapter can be written.
 - [ ] **MacroFactor**: no public API as far as we know. Likely route: file
   importer for its spreadsheet export, or the Apple Health bridge.
 - [ ] **MyFitnessPal**: API appears closed to new developers. Likely route:

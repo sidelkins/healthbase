@@ -369,6 +369,19 @@ func TestClearGoalNotFound(t *testing.T) {
 	}
 }
 
+// TestStepsAsShortcutsSendsThem covers the body an iOS Shortcuts "Get
+// Contents of URL" action produces: numbers may arrive with a decimal part.
+func TestStepsAsShortcutsSendsThem(t *testing.T) {
+	srv := newTestServer(t, fakeHealth{})
+	rec := srv.do(t, http.MethodPost, "/v1/ingest/steps", bearerIngest, `{"date":"2026-12-03","steps":7350.0,"source":"apple_health","mode":"total"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	if res := decode[service.StepsIngestResult](t, rec); res.SourceSteps != 7350 || res.Date != "2026-12-03" {
+		t.Fatalf("result %+v", res)
+	}
+}
+
 func TestValidationErrors(t *testing.T) {
 	srv := newTestServer(t, fakeHealth{})
 	tests := []struct {

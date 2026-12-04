@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -652,4 +653,20 @@ func TestClearGoal(t *testing.T) {
 	_, err = f.svc.ClearGoal(ctx, ActorUI, GoalClear{Metric: "steps_daily", Muscle: "quads", EffectiveFrom: "soon"})
 	wantValidation(t, err, "effective_from")
 	wantValidation(t, err, "muscle")
+}
+
+func TestIngestStepsRoundsFractionalCounts(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t, local(2026, 12, 3, 15, 0))
+	for _, tt := range []struct {
+		in   float64
+		want int64
+	}{{7350.0, 7350}, {7350.4, 7350}, {7350.5, 7351}} {
+		res, err := f.svc.IngestSteps(ctx, StepsIngest{Steps: tt.in, Source: "apple_health"})
+		if err != nil || res.SourceSteps != tt.want {
+			t.Errorf("steps %v stored as %d (%v), want %d", tt.in, res.SourceSteps, err, tt.want)
+		}
+	}
+	_, err := f.svc.IngestSteps(ctx, StepsIngest{Steps: math.NaN(), Source: "x"})
+	wantValidation(t, err, "steps")
 }

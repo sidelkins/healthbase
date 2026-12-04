@@ -29,7 +29,7 @@ const (
 // StepsIngest reports steps for one day from one source.
 type StepsIngest struct {
 	Date       string `json:"date,omitempty" format:"date" doc:"Local calendar day (YYYY-MM-DD) the steps belong to. Defaults to today in the configured time zone."`
-	Steps      int64  `json:"steps" minimum:"0" maximum:"1000000" doc:"Step count. With mode total, the source's full count for the day; with mode delta, steps to add to it."`
+	Steps      float64 `json:"steps" minimum:"0" maximum:"1000000" doc:"Step count. With mode total, the source's full count for the day; with mode delta, steps to add to it. A fractional value (some clients send 7350.0) is rounded to the nearest whole step."`
 	Mode       string `json:"mode,omitempty" enum:"total,delta" default:"total" doc:"total (default) replaces the source's count for the day and is naturally idempotent. delta adds to it; re-sending the same delta is ignored (see external_id)."`
 	Source     string `json:"source" example:"apple_health" doc:"Where the steps come from: lowercase letters, digits, '_', '.', '-' (uppercase is lowercased)."`
 	ExternalID string `json:"external_id,omitempty" maxLength:"200" doc:"Delta mode only: a unique id for this delta, such as the sample's start time. Without it, two deltas with the same source, date and step count are treated as one re-sent request."`
@@ -74,6 +74,7 @@ func (s *Service) IngestSteps(ctx context.Context, in StepsIngest) (StepsIngestR
 	}
 	v.Check(mode == StepsModeTotal || mode == StepsModeDelta, "mode", "must be total or delta")
 	v.Check(in.Steps >= 0 && in.Steps <= maxStepsPerDay, "steps", fmt.Sprintf("must be from 0 to %d", maxStepsPerDay))
+	steps := int64(math.Round(in.Steps))
 	externalID := strings.TrimSpace(in.ExternalID)
 	v.Check(len(externalID) <= maxExternalIDLen, "external_id", fmt.Sprintf("must be at most %d characters", maxExternalIDLen))
 	if err := v.Err(); err != nil {
@@ -85,12 +86,12 @@ func (s *Service) IngestSteps(ctx context.Context, in StepsIngest) (StepsIngestR
 		stamp := db.FormatTime(now)
 		switch mode {
 		case StepsModeTotal:
-			if err := q.SetStepsTotal(ctx, db.SetStepsTotalParams{Date: res.Date, Source: source, Steps: in.Steps, UpdatedAt: stamp}); err != nil {
+			if err := q.SetStepsTotal(ctx, db.SetStepsTotalParams{Date: res.Date, Source: source, Steps: steps, UpdatedAt: stamp}); err != nil {
 				return fmt.Errorf("store steps: %w", err)
 			}
 		case StepsModeDelta:
 			n, err := q.RecordStepsDelta(ctx, db.RecordStepsDeltaParams{
-				Source: source, DedupeKey: deltaKey(externalID, res.Date, in.Steps), Date: res.Date, Steps: in.Steps, ReceivedAt: stamp,
+				Source: source, DedupeKey: deltaKey(externalID, res.Date, steps), Date: res.Date, Steps: steps, ReceivedAt: stamp,
 			})
 			if err != nil {
 				return fmt.Errorf("record steps delta: %w", err)
@@ -99,7 +100,7 @@ func (s *Service) IngestSteps(ctx context.Context, in StepsIngest) (StepsIngestR
 				res.Duplicate = true
 				break
 			}
-			if err := q.AddStepsDelta(ctx, db.AddStepsDeltaParams{Date: res.Date, Source: source, Steps: in.Steps, UpdatedAt: stamp}); err != nil {
+			if err := q.AddStepsDelta(ctx, db.AddStepsDeltaParams{Date: res.Date, Source: source, Steps: steps, UpdatedAt: stamp}); err != nil {
 				return fmt.Errorf("add steps: %w", err)
 			}
 		}
