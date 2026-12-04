@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/url"
 	"strings"
 	"time"
 	_ "time/tzdata" // embed zoneinfo so time zones never depend on the host or image
@@ -127,8 +129,16 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 	}
 	cfg.OpenGym.SyncInterval = interval
-	if cfg.OpenGym.BaseURL != "" && !strings.HasPrefix(cfg.OpenGym.BaseURL, "http://") && !strings.HasPrefix(cfg.OpenGym.BaseURL, "https://") {
-		errs = append(errs, errors.New("OPENGYM_BASE_URL: must start with http:// or https://"))
+	if cfg.OpenGym.BaseURL != "" {
+		if err := checkOpenGymURL(cfg.OpenGym.BaseURL); err != nil {
+			errs = append(errs, fmt.Errorf("OPENGYM_BASE_URL: %w", err))
+		}
+		switch tok := cfg.OpenGym.Token; {
+		case tok == "":
+			errs = append(errs, errors.New("OPENGYM_TOKEN: required when OPENGYM_BASE_URL is set (make one in openGym under Settings > Integrations > API tokens, with Workouts set to See)"))
+		case !strings.HasPrefix(tok, "ogt_") || strings.ContainsAny(tok, " \t\r\n"):
+			errs = append(errs, errors.New("OPENGYM_TOKEN: must be an openGym API token, starting with ogt_, on one line"))
+		}
 	}
 
 	if err := errors.Join(errs...); err != nil {
@@ -144,4 +154,26 @@ func ParseLogLevel(s string) (slog.Level, error) {
 		return slog.LevelInfo, fmt.Errorf("LOG_LEVEL: %q is not one of debug, info, warn, error", s)
 	}
 	return l, nil
+}
+
+// checkOpenGymURL accepts https, or plain http to this machine or to a
+// container on the same Docker network (a host name without dots): the token
+// sent with every request reads the profile's workouts.
+func checkOpenGymURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return errors.New("must be the address openGym is served at, such as https://gym.example.com")
+	}
+	switch u.Scheme {
+	case "https":
+		return nil
+	case "http":
+		host := u.Hostname()
+		if ip := net.ParseIP(host); (ip != nil && ip.IsLoopback()) || host == "localhost" || (ip == nil && !strings.Contains(host, ".")) {
+			return nil
+		}
+		return errors.New("must use https:// (plain http only for localhost or a container name on the same Docker network): the token sent with it can read your workouts")
+	default:
+		return errors.New("must start with https://")
+	}
 }

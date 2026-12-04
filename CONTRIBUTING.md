@@ -68,11 +68,16 @@ type Adapter interface {
 }
 ```
 
-The scheduler runs each adapter at its configured interval with jitter and
-records the last success and error in `sync_state`. Read the source's official
-API documentation or OpenAPI spec first; don't guess endpoints, auth or field
-names. Use the source's stable ids as `external_id` so repeated syncs are
-idempotent. Write data through the service layer, not the database directly.
+The scheduler (`internal/adapters`) runs each adapter at its configured
+interval with jitter and records the last attempt, success and error in
+`sync_state` (`GET /v1/sync`). Register the job in `cmd/healthbased`. Read the
+source's official API documentation or OpenAPI spec first; don't guess
+endpoints, auth or field names. Write through the service layer, not the
+database: for workouts, `Service.SyncSessions` makes each session's stored sets
+match the source's, keyed by the source's stable ids. An adapter can keep a
+cursor with `SetSyncCursor` to skip unchanged data (openGym stores the
+profile revision). Test it against an `httptest` server that serves the
+documented responses.
 
 ## Adding a file importer
 

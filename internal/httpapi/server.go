@@ -41,6 +41,7 @@ func New(d Deps) http.Handler {
 	registerSteps(api, d)
 	registerGoals(api, d)
 	registerNutrition(api, d)
+	registerLifting(api, d)
 	return r
 }
 

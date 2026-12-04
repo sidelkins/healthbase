@@ -20,6 +20,20 @@ type ChangeLog struct {
 	AfterJson  sql.NullString
 }
 
+type Exercise struct {
+	ID          int64
+	Name        string
+	NameKey     string
+	AliasesJson string
+	CreatedAt   string
+}
+
+type ExerciseMuscle struct {
+	ExerciseID int64
+	Muscle     string
+	Role       string
+}
+
 type Goal struct {
 	ID            int64
 	Metric        string
@@ -56,6 +70,21 @@ type NutritionEntry struct {
 	DedupeKey  string
 	CreatedAt  string
 	UpdatedAt  string
+}
+
+type Set struct {
+	ID          int64
+	PerformedAt string
+	LocalDate   string
+	ExerciseID  int64
+	Reps        int64
+	WeightLb    float64
+	IsWarmup    int64
+	Source      string
+	ExternalID  sql.NullString
+	SessionID   sql.NullString
+	DedupeKey   string
+	CreatedAt   string
 }
 
 type Setting struct {
