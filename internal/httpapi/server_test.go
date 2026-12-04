@@ -92,6 +92,7 @@ func newTestServer(t *testing.T, health HealthChecker) *testServer {
 	registerSystem(api, d)
 	registerSteps(api, d)
 	registerGoals(api, d)
+	registerNutrition(api, d)
 
 	type probeOut struct {
 		Body struct {
@@ -187,7 +188,8 @@ func (v *specValidator) validate(t *testing.T, method, path string, rec *httptes
 		return
 	}
 	paths, _ := v.doc["paths"].(map[string]any)
-	pathItem, ok := paths[path].(map[string]any)
+	template := specPath(paths, path)
+	pathItem, ok := paths[template].(map[string]any)
 	if !ok {
 		if rec.Code == http.StatusNotFound || rec.Code == http.StatusMethodNotAllowed {
 			return
@@ -208,13 +210,19 @@ func (v *specValidator) validate(t *testing.T, method, path string, rec *httptes
 	if !ok {
 		t.Fatalf("%s %s: status %d is not documented", method, path, rec.Code)
 	}
+	if rec.Code == http.StatusNoContent {
+		if rec.Body.Len() > 0 {
+			t.Fatalf("%s %s: 204 with a body: %s", method, path, rec.Body)
+		}
+		return
+	}
 	ct, _, _ := mime.ParseMediaType(rec.Header().Get("Content-Type"))
 	content, _ := resp["content"].(map[string]any)
 	if _, ok := content[ct]; !ok {
 		t.Fatalf("%s %s: status %d content type %q is not documented", method, path, rec.Code, ct)
 	}
 	esc := strings.NewReplacer("~", "~0", "/", "~1").Replace
-	ref := specURL + "#/paths/" + esc(path) + "/" + m + "/responses/" + key + "/content/" + esc(ct) + "/schema"
+	ref := specURL + "#/paths/" + esc(template) + "/" + m + "/responses/" + key + "/content/" + esc(ct) + "/schema"
 	schema, err := v.compiler.Compile(ref)
 	if err != nil {
 		t.Fatalf("compile %s: %v", ref, err)
@@ -226,6 +234,32 @@ func (v *specValidator) validate(t *testing.T, method, path string, rec *httptes
 	if err := schema.Validate(inst); err != nil {
 		t.Fatalf("%s %s: %d response does not match the spec: %v\nbody: %s", method, path, rec.Code, err, rec.Body)
 	}
+}
+
+// specPath returns the spec's path template matching path, such as
+// /v1/nutrition/{id} for /v1/nutrition/7, or path itself.
+func specPath(paths map[string]any, path string) string {
+	if _, ok := paths[path]; ok {
+		return path
+	}
+	segs := strings.Split(path, "/")
+	for tmpl := range paths {
+		tsegs := strings.Split(tmpl, "/")
+		if len(tsegs) != len(segs) {
+			continue
+		}
+		match := true
+		for i, ts := range tsegs {
+			if ts != segs[i] && !strings.HasPrefix(ts, "{") {
+				match = false
+				break
+			}
+		}
+		if match {
+			return tmpl
+		}
+	}
+	return path
 }
 
 func TestScopes(t *testing.T) {
@@ -284,6 +318,8 @@ func TestEndpointScopes(t *testing.T) {
 	steps := map[string]any{"steps": 100, "source": "x"}
 	goal := map[string]any{"metric": "steps_daily", "kind": "min", "target": 10000}
 	settings := map[string]any{"day_end_hour": 21}
+	nutrition := map[string]any{"source": "x", "entries": []any{map[string]any{"calories": 100}}}
+	quick := map[string]any{"protein_g": 20}
 	tests := []struct {
 		method, path string
 		body         any
@@ -298,6 +334,9 @@ func TestEndpointScopes(t *testing.T) {
 		{http.MethodDelete, "/v1/goals?metric=steps_daily", nil, bearerAdmin, []string{bearerRead, bearerIngest}},
 		{http.MethodGet, "/v1/settings", nil, bearerAdmin, []string{bearerRead, bearerIngest}},
 		{http.MethodPut, "/v1/settings", settings, bearerAdmin, []string{bearerRead, bearerIngest}},
+		{http.MethodPost, "/v1/ingest/nutrition", nutrition, bearerIngest, []string{bearerRead, bearerAdmin}},
+		{http.MethodPost, "/v1/nutrition/quick", quick, bearerIngest, []string{bearerRead, bearerAdmin}},
+		{http.MethodGet, "/v1/nutrition", nil, bearerRead, []string{bearerIngest, bearerAdmin}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.method+" "+tt.path, func(t *testing.T) {

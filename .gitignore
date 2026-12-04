@@ -3,6 +3,7 @@
 /bin/
 /deploy/data/
 /deploy/.env
+/deploy/docker-compose.override.yml
 *.db
 *.db-shm
 *.db-wal

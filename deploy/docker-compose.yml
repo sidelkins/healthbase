@@ -1,6 +1,8 @@
 # Run from this directory: docker compose up -d --build
 # Needs ./.env (copy .env.example) and a ./data directory owned by
 # HEALTHBASE_UID:HEALTHBASE_GID (`make up` creates both).
+# Put local changes such as reverse proxy labels in
+# docker-compose.override.yml (see docker-compose.override.example.yml).
 name: healthbase
 
 services:

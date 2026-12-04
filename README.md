@@ -8,9 +8,9 @@ it to send nudges like "2,000 more steps to hit 10k" or "1,400 lb more quad
 volume to beat last week": Healthbase does the math, the agents just phrase it.
 It ships as one static Go binary (`healthbased`) in a distroless container.
 
-> **Status:** early development. Steps, goals, settings and
-> `GET /v1/status/today` (steps only) work. Nutrition, lifting, MCP and the web
-> UI arrive in the next phases; see the [Roadmap](#roadmap).
+> **Status:** early development. Steps, nutrition, goals, settings and
+> `GET /v1/status/today` work. Lifting, MCP and the web UI arrive in the next
+> phases; see the [Roadmap](#roadmap).
 
 ## Features
 
@@ -31,11 +31,13 @@ Available now:
   the pace needed, computed in your time zone (DST-aware)
 - Apple Health steps from an iPhone through an iOS Shortcuts automation
   ([setup guide](docs/ios-shortcut.md))
+- Nutrition (kcal, protein, carbs, fat) from any source through an idempotent
+  batch ingest, a quick-add endpoint for agents and shortcuts, and an
+  importer for OpenNutriTracker's export (JSON or CSV)
 
 Planned (see [Roadmap](#roadmap)):
 
-- Nutrition from OpenNutriTracker exports and quick-add, lifting sets from
-  openGym
+- Lifting sets from openGym
 - `GET /v1/lifting/week-delta` for lifting nudges
 - MCP server (Streamable HTTP) exposing the same capabilities as the REST API
 - Small admin web UI for goals, settings and exercise mapping
@@ -62,8 +64,12 @@ docker compose ps  # STATUS should become "healthy"
 ```
 
 No port is published by default: point your reverse proxy at the
-`healthbased` service on port 8080 (see the commented Traefik and Caddy labels
-in `deploy/docker-compose.yml`), or uncomment the `ports` line for local access.
+`healthbased` service on port 8080, or uncomment the `ports` line for local
+access. Keep deployment-specific settings such as proxy labels and networks in
+`deploy/docker-compose.override.yml`, which is gitignored and picked up
+automatically by `make up` and by `docker compose` run from `deploy/`. Copy
+[`deploy/docker-compose.override.example.yml`](deploy/docker-compose.override.example.yml)
+for a caddy-docker-proxy setup; Traefik labels are in `deploy/docker-compose.yml`.
 
 ### Creating a token
 
@@ -139,6 +145,11 @@ field with its location (for example `body.source`).
 | `POST /v1/ingest/steps` | ingest | Report a day's steps from one source |
 | `GET /v1/status/today` | read | Today's progress, remaining amount and pace needed |
 | `GET /v1/steps?from=&to=` | read | Daily steps for a date range (default: last 7 days) |
+| `POST /v1/ingest/nutrition` | ingest | Store a batch of foods or meals from one source |
+| `POST /v1/nutrition/quick` | ingest | Log something eaten just now |
+| `POST /v1/import/opennutritracker[?prune=true]` | ingest | Import an OpenNutriTracker export (multipart field `file`) |
+| `DELETE /v1/nutrition/{id}` | ingest | Delete a nutrition entry, such as a mistaken quick add |
+| `GET /v1/nutrition?from=&to=&group=day\|entry` | read | Daily nutrition totals for a date range, optionally with entries |
 | `GET /v1/goals[?history=true]` | read | Goals in force today, optionally every goal ever set |
 | `PUT /v1/goals` | admin | Set a goal from a date onwards |
 | `DELETE /v1/goals?metric=&muscle=&effective_from=` | admin | Remove a goal from a date onwards |
@@ -173,6 +184,70 @@ To send Apple Health steps from an iPhone, follow
 automation that posts the day's total a few times a day; no extra app is
 needed.
 
+### Nutrition
+
+Energy is in kcal, and protein, carbs and fat in grams. Each entry needs at
+least one of `calories`, `protein_g`, `carbs_g` or `fat_g`; values a source
+doesn't report are stored as unknown and count as 0 in totals.
+
+```sh
+# Something eaten just now; returns the entry and the day's new totals.
+curl -s -X POST localhost:8080/v1/nutrition/quick \
+  -H "Authorization: Bearer $INGEST" -H "Content-Type: application/json" \
+  -d '{"name": "Protein shake", "calories": 160, "protein_g": 30}'
+
+# A batch from another app or script.
+curl -s -X POST localhost:8080/v1/ingest/nutrition \
+  -H "Authorization: Bearer $INGEST" -H "Content-Type: application/json" \
+  -d '{"source": "my_script", "entries": [
+        {"external_id": "2026-12-03-lunch", "logged_at": "2026-12-03T12:30:00-06:00",
+         "name": "Chicken bowl", "meal": "lunch", "calories": 650, "protein_g": 45},
+        {"date": "2026-12-02", "name": "Pizza", "calories": 900}]}'
+
+# Daily totals for the last 7 days, or each day's entries too.
+curl -s "localhost:8080/v1/nutrition" -H "Authorization: Bearer $READ"
+curl -s "localhost:8080/v1/nutrition?from=2026-12-01&to=2026-12-03&group=entry" -H "Authorization: Bearer $READ"
+
+# Delete an entry by the id returned above.
+curl -s -X DELETE localhost:8080/v1/nutrition/42 -H "Authorization: Bearer $INGEST"
+```
+
+- Re-sending is safe. An entry with an `external_id` updates the stored entry
+  with that id; without one, an entry identical to a stored one (same day,
+  minute, name, meal and values) is ignored. For quick adds, give an
+  `external_id` if your client retries requests more than a minute apart.
+- `logged_at` defaults to now. With only `date`, the entry is logged at noon of
+  that day. The entry counts towards `date`, or else `logged_at`'s day in the
+  configured time zone.
+
+#### OpenNutriTracker
+
+In [OpenNutriTracker](https://github.com/simonoppowa/OpenNutriTracker), export
+your data under Settings → Export / Import App Data → Export (JSON is the
+app's recommended format; CSV works too), then upload the zip:
+
+```sh
+curl -s -X POST localhost:8080/v1/import/opennutritracker \
+  -H "Authorization: Bearer $INGEST" -F file=@opennutritracker-export.zip
+# {"source":"opennutritracker","format":"json","day_start_offset_minutes":0,"entries":412,
+#  "from":"2026-06-01","to":"2026-12-03","inserted":412,"updated":0,"unchanged":0,"deleted":0}
+```
+
+- Importing the same export again changes nothing, and entries edited in the
+  app since the last import are updated. Upload the latest export whenever you
+  like.
+- With `?prune=true`, entries imported earlier that the export no longer holds
+  (deleted in the app) are removed. Only OpenNutriTracker entries between the
+  export's first and last day are affected.
+- The diary (`user_intake`) is imported; activities, recipes and the app's own
+  goals are not. Calories and macros are computed the way the app computes
+  them, from the logged amount and the food's values per 100 g.
+- Entries are assigned to days the way the app shows them, including its "day
+  starts at" setting. Times in the export have no time zone, so they are read
+  in Healthbase's configured time zone.
+- An export with any entry that doesn't parse is rejected as a whole, and
+  nothing is stored.
+
 ### Status
 
 ```sh
@@ -191,14 +266,27 @@ curl -s localhost:8080/v1/status/today -H "Authorization: Bearer $READ"
     "current": 7350, "remaining": 2650, "headroom": null, "met": false, "over": false
   },
   "steps_source": "apple_health",
-  "steps_per_hour_needed": 3127
+  "steps_per_hour_needed": 3127,
+  "calories": {
+    "unit": "kcal", "kind": "max", "goal": 2200, "goal_max": null,
+    "current": 1650, "remaining": null, "headroom": 550, "met": true, "over": false
+  },
+  "protein": {
+    "unit": "g", "kind": "min", "goal": 150, "goal_max": null,
+    "current": 112, "remaining": 38, "headroom": null, "met": false, "over": false
+  },
+  "protein_g_per_hour_needed": 44.8,
+  "nutrition_entries": 4,
+  "last_nutrition_logged_at": "2026-12-03T18:40:00-06:00"
 }
 ```
 
 `remaining` is 0 once a `min` goal is met; `max` goals report `headroom`
 instead, and `range` goals report both. Fields that don't apply are `null`
-rather than missing. `steps_per_hour_needed` is `null` when there is no goal,
-or when the day has ended with steps still to go.
+rather than missing. `steps_per_hour_needed` and `protein_g_per_hour_needed`
+are `null` when there is no `min` or `range` goal, or when the day has ended
+with something still to go. `last_nutrition_logged_at` helps tell "hasn't
+eaten" from "hasn't logged yet".
 
 ### Goals and settings
 
@@ -283,14 +371,20 @@ must offer its source to its users; set `HEALTHBASE_SOURCE_URL` so
   - [x] `GET /v1/status/today` (steps), `GET /v1/steps`
   - [x] API responses validated against the generated OpenAPI spec in tests
   - [x] Apple Health steps through an iOS Shortcuts automation ([guide](docs/ios-shortcut.md))
+- [x] **Phase 3: Nutrition**
+  - [x] `POST /v1/ingest/nutrition`: source-agnostic batch ingest, idempotent by external id or content hash
+  - [x] `POST /v1/nutrition/quick` for agents and shortcuts; `DELETE /v1/nutrition/{id}` to undo a mistake
+  - [x] OpenNutriTracker import (JSON or CSV export), re-import is a no-op, optional pruning of deleted entries
+  - [x] `GET /v1/nutrition` with daily totals or entries
+  - [x] Calories and protein in `GET /v1/status/today`, with `protein_g_per_hour_needed`
+  - [x] GitHub Actions CI: tests, lint, license check, generated-code check, image build
 
 ### In progress
 
-- [ ] **Phase 3: Nutrition**: batch ingest, quick-add, OpenNutriTracker import, nutrition in `status/today`
+- [ ] **Phase 4: Lifting**: exercises and muscle mapping, seed file of ~100 lifts, sets ingest, `week-delta`, openGym adapter
 
 ### Planned
 
-- [ ] **Phase 4: Lifting**: exercises and muscle mapping, seed file of ~100 lifts, sets ingest, `week-delta`, openGym adapter
 - [ ] **Phase 5: MCP server** sharing the service layer with REST (including a `clear_goal` tool), OpenAPI polish, agent and iOS Shortcut examples
 - [ ] **Phase 6: Web UI**: login, dashboard, goals with history and change log, settings, exercise mapping
 
@@ -311,8 +405,8 @@ issues exist for them yet.
   importer for its spreadsheet export, or the Apple Health bridge.
 - [ ] **MyFitnessPal**: API appears closed to new developers. Likely route:
   CSV diary export importer, or Apple Health / Health Connect.
-- [ ] **Cronometer** CSV export importer `good first issue` (after phase 3
-  establishes the importer pattern).
+- [ ] **Cronometer** CSV export importer `good first issue`: follow the
+  OpenNutriTracker importer in `internal/importers/opennutritracker`.
 - [ ] **Hevy** export importer, or its API if one is available to individuals.
 - [ ] **Strong** CSV export importer `good first issue` (after phase 4).
 - [ ] **FitNotes** CSV export importer `good first issue` (after phase 4).
