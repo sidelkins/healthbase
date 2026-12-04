@@ -1,0 +1,106 @@
+# Contributing to Healthbase
+
+Thanks for helping. Healthbase is deliberately small: idiomatic, boring Go,
+the standard library where it is enough, no ORMs, no global state.
+
+## Running the tests
+
+You need Docker. Go 1.27+ and golangci-lint are optional: the `make` targets
+use them when installed and otherwise run them from Docker images.
+
+```sh
+make test   # go test -race -count=1 ./...
+make lint   # golangci-lint (config in .golangci.yml)
+make run    # local server on :8080, database in .dev/
+```
+
+Before opening a pull request, `make test lint` must pass. If you changed
+dependencies, run `make licenses` and update `THIRD_PARTY_LICENSES.md`.
+
+## Layout
+
+```
+cmd/healthbased      main: serve, healthcheck, hashpw, version
+internal/config       environment parsing and validation
+internal/clock        injectable clock (Real and Fake)
+internal/auth         bearer tokens, scopes, password hashing
+internal/db           goose migrations (embedded), sqlc queries and generated code
+internal/domain       pure functions: no I/O, trivially testable
+internal/service      orchestrates db + domain; used by REST, MCP and the web UI
+internal/httpapi      chi router, huma operations, auth middleware
+internal/mcpserver    MCP tools over the service layer
+internal/webui        templates, static assets, sessions, CSRF
+internal/adapters/... pull sources (one package each)
+internal/importers/.. file importers (one package each)
+deploy/               Dockerfile, docker-compose.yml, .env.example
+```
+
+Rules that keep the three front ends (REST, MCP, web UI) consistent:
+
+- Business logic lives in `internal/domain` (pure) and `internal/service`.
+  Handlers and MCP tools only translate requests and call the service.
+- All time logic takes the time from an injected `clock.Clock` and works in the
+  configured time zone. Instants are stored in UTC, local dates as `YYYY-MM-DD`.
+- Every ingest path is idempotent: re-sending the same data must not create
+  duplicates.
+
+## Changing the database
+
+1. Add a new file in `internal/db/migrations/` (`000NN_description.sql`, with
+   `-- +goose Up` and `-- +goose Down` sections). Never edit a migration that
+   has been released.
+2. Add or change queries in `internal/db/queries/*.sql`.
+3. Run `make sqlc` and commit the generated files.
+
+## Adding a pull adapter
+
+A pull adapter fetches data from another service on a schedule (openGym is the
+first one). It lives in `internal/adapters/<name>` and implements:
+
+```go
+type Adapter interface {
+	Name() string
+	Sync(ctx context.Context, since time.Time) error
+}
+```
+
+The scheduler runs each adapter at its configured interval with jitter and
+records the last success and error in `sync_state`. Read the source's official
+API documentation or OpenAPI spec first; don't guess endpoints, auth or field
+names. Use the source's stable ids as `external_id` so repeated syncs are
+idempotent. Write data through the service layer, not the database directly.
+
+## Adding a file importer
+
+A file importer parses an export (CSV, JSON or ZIP) uploaded to an import
+endpoint, in `internal/importers/<name>` (OpenNutriTracker is the first one).
+Work from the app's documented export format or a real sample, keep a small
+anonymised sample in the package's `testdata/`, and include a test showing that
+importing the same file twice changes nothing.
+
+To propose a new source, open a "New integration request" issue first.
+
+## Code conventions
+
+- Every Go file starts with `// SPDX-License-Identifier: AGPL-3.0-or-later`.
+- Wrap errors with context (`fmt.Errorf("load goals: %w", err)`); pass
+  `context.Context` through everything that does I/O.
+- Log with `log/slog`. Never log tokens, password hashes or session secrets.
+- Comments explain intent that isn't obvious from the code.
+- Table-driven tests; use `clock.Fake` for anything time dependent.
+
+## License and sign-off
+
+Healthbase is licensed under AGPL-3.0-or-later. By contributing you agree that
+your contribution is licensed under the same terms.
+
+We use the [Developer Certificate of Origin](https://developercertificate.org/)
+instead of a CLA. Sign off every commit to certify you wrote the change or have
+the right to submit it:
+
+```sh
+git commit -s -m "Add Cronometer importer"
+```
+
+This adds a `Signed-off-by: Your Name <you@example.com>` trailer. Pull requests
+with unsigned commits can't be merged.

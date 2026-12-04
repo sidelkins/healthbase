@@ -1,0 +1,43 @@
+name: New integration request
+description: Ask for a new data source (app, device or export format).
+title: "Integration: <source name>"
+labels: ["integration"]
+body:
+  - type: input
+    id: source
+    attributes:
+      label: Source
+      description: App, service or device name, with a link.
+    validations:
+      required: true
+  - type: checkboxes
+    id: data
+    attributes:
+      label: Data it provides
+      options:
+        - label: Steps
+        - label: Nutrition (calories / macros)
+        - label: Lifting sets
+  - type: dropdown
+    id: access
+    attributes:
+      label: How can the data be read?
+      options:
+        - Public HTTP API (pull adapter)
+        - Webhook or automation can push to Healthbase
+        - File export (CSV, JSON, ZIP)
+        - Only through Apple Health / Health Connect
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: docs
+    attributes:
+      label: API or export documentation
+      description: Links to the official docs. Please don't paste guesses about undocumented formats.
+  - type: textarea
+    id: sample
+    attributes:
+      label: Sample payload or export
+      description: A small, anonymised sample. Remove anything personal.
+      render: text

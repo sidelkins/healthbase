@@ -1,0 +1,12 @@
+version: "2"
+sql:
+  - engine: sqlite
+    schema: internal/db/migrations
+    queries: internal/db/queries
+    gen:
+      go:
+        package: db
+        out: internal/db
+        output_db_file_name: sqlc.go
+        output_models_file_name: models.go
+        emit_empty_slices: true
