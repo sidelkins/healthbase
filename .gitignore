@@ -1,0 +1,8 @@
+/.cache/
+/.dev/
+/bin/
+/deploy/data/
+/deploy/.env
+*.db
+*.db-shm
+*.db-wal

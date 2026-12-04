@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Package httpapi wires the REST API: chi routing, huma operations (which
+// generate the OpenAPI document) and bearer-token authentication.
+package httpapi
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humachi"
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+
+	"github.com/sidelkins/healthbase/internal/auth"
+	"github.com/sidelkins/healthbase/internal/service"
+)
+
+// HealthChecker reports whether the service's dependencies are usable.
+type HealthChecker interface {
+	Ping(ctx context.Context) error
+}
+
+// Deps are the collaborators of the HTTP layer.
+type Deps struct {
+	Logger    *slog.Logger
+	Tokens    *auth.TokenSet
+	Service   *service.Service
+	Health    HealthChecker
+	Version   string
+	SourceURL string
+}
+
+// New returns the root HTTP handler.
+func New(d Deps) http.Handler {
+	r := newRouter(d)
+	api := newAPI(r, d)
+	registerSystem(api, d)
+	registerSteps(api, d)
+	registerGoals(api, d)
+	return r
+}
+
+func newRouter(d Deps) chi.Router {
+	r := chi.NewRouter()
+	r.Use(middleware.RequestID)
+	r.Use(requestLogger(d.Logger))
+	r.Use(recoverer(d.Logger))
+	r.Use(ingestLog(d.Service, d.Logger))
+	return r
+}
+
+// newAPI creates the huma API on r. Operations must be registered after this
+// returns so that they pass through the auth middleware.
+func newAPI(r chi.Router, d Deps) huma.API {
+	cfg := huma.DefaultConfig("Healthbase API", d.Version)
+	cfg.Info.Description = "Self-hosted health data aggregator. Ingests steps, nutrition and lifting data, " +
+		"holds goals, and answers \"how far am I from my goals\" questions. " +
+		"Licensed AGPL-3.0-or-later; source code: " + d.SourceURL
+	cfg.Info.License = &huma.License{Name: "AGPL-3.0-or-later", Identifier: "AGPL-3.0-or-later"}
+	cfg.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
+		securityScheme: {
+			Type:        "http",
+			Scheme:      "bearer",
+			Description: "Static API token from HEALTHBASE_TOKENS. Each operation lists the scope it needs: ingest, read or admin.",
+		},
+	}
+	// The docs page loads its UI from a CDN, and the schema-link hook adds a
+	// `$schema` member to every response body; neither is wanted here.
+	cfg.DocsPath = ""
+	cfg.SchemasPath = ""
+	cfg.CreateHooks = nil
+
+	api := humachi.New(r, cfg)
+	api.UseMiddleware(authMiddleware(api, d.Tokens))
+	return api
+}

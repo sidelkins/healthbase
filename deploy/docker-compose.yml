@@ -1,0 +1,44 @@
+# Run from this directory: docker compose up -d --build
+# Needs ./.env (copy .env.example) and a ./data directory owned by
+# HEALTHBASE_UID:HEALTHBASE_GID (`make up` creates both).
+name: healthbase
+
+services:
+  healthbased:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        VERSION: ${HEALTHBASE_VERSION:-dev}
+    image: healthbase:local
+    restart: unless-stopped
+    env_file: .env
+    # distroless runs as any uid; match the owner of ./data on the host.
+    user: "${HEALTHBASE_UID:-1000}:${HEALTHBASE_GID:-1000}"
+    volumes:
+      - ./data:/data
+    # No port is published by default; put it behind your reverse proxy.
+    # For direct local access instead:
+    # ports:
+    #   - "127.0.0.1:8080:8080"
+    #
+    # Traefik:
+    # labels:
+    #   - traefik.enable=true
+    #   - traefik.http.routers.healthbase.rule=Host(`health.example.com`)
+    #   - traefik.http.routers.healthbase.entrypoints=websecure
+    #   - traefik.http.routers.healthbase.tls.certresolver=letsencrypt
+    #   - traefik.http.services.healthbase.loadbalancer.server.port=8080
+    #
+    # Caddy (lucaslorentz/caddy-docker-proxy):
+    # labels:
+    #   caddy: health.example.com
+    #   caddy.reverse_proxy: "{{upstreams 8080}}"
+    #
+    # Either way, join the proxy's network:
+    # networks:
+    #   - proxy
+
+# networks:
+#   proxy:
+#     external: true
