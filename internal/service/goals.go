@@ -28,9 +28,9 @@ type GoalInput struct {
 type GoalView struct {
 	ID            int64     `json:"id"`
 	Metric        string    `json:"metric"`
-	Kind          string    `json:"kind"`
+	Kind          string    `json:"kind" doc:"min, max, range or beat_previous. In history, none marks a goal removed from effective_from."`
 	Unit          string    `json:"unit" doc:"Unit of target and target_max: steps, kcal, g or lb."`
-	Target        *float64  `json:"target" doc:"null for beat_previous."`
+	Target        *float64  `json:"target" doc:"null for beat_previous and none."`
 	TargetMax     *float64  `json:"target_max" doc:"Upper bound for range goals, otherwise null."`
 	Muscle        *string   `json:"muscle" doc:"Muscle group for per-muscle lifting goals; null when the goal applies to all muscles."`
 	EffectiveFrom string    `json:"effective_from" format:"date"`
@@ -74,7 +74,7 @@ func goalView(g domain.Goal) GoalView {
 		EffectiveFrom: g.EffectiveFrom.String(),
 		CreatedAt:     g.CreatedAt.UTC(),
 	}
-	if g.Kind != domain.KindBeatPrevious {
+	if g.Kind != domain.KindBeatPrevious && g.Kind != domain.KindNone {
 		v.Target = &g.Target
 	}
 	if g.Kind == domain.KindRange {
@@ -103,16 +103,12 @@ func loadGoals(ctx context.Context, q *db.Queries) ([]domain.Goal, error) {
 	return goals, nil
 }
 
-// goalInForce is the goal for exactly this metric and muscle on day, without
-// falling back from a muscle to the all-muscle goal.
+// goalInForce is the goal set for exactly this metric and muscle on day,
+// without falling back from a muscle to the all-muscle goal. A removed goal
+// is not in force.
 func goalInForce(goals []domain.Goal, metric domain.Metric, muscle domain.Muscle, day domain.Date) (domain.Goal, bool) {
-	same := slices.DeleteFunc(slices.Clone(goals), func(g domain.Goal) bool { return g.Muscle != muscle })
-	for i := range same {
-		same[i].Muscle = ""
-	}
-	g, ok := domain.ResolveGoal(same, metric, "", day)
-	g.Muscle = muscle
-	return g, ok
+	g, ok := domain.LatestGoal(goals, metric, muscle, day)
+	return g, ok && g.Kind != domain.KindNone
 }
 
 // SetGoal validates in and stores it. A goal for the same metric, muscle and
@@ -148,8 +144,63 @@ func (s *Service) SetGoal(ctx context.Context, actor Actor, in GoalInput) (GoalV
 		return GoalView{}, err
 	}
 
+	return s.saveGoal(ctx, actor, g, now)
+}
+
+// GoalClear removes a goal from a day onwards.
+type GoalClear struct {
+	Metric        string
+	Muscle        string
+	EffectiveFrom string
+}
+
+// ClearGoal removes the goal for a metric (and muscle) from effective_from
+// onwards, default today. Earlier days keep their goal, and goals scheduled
+// after effective_from still take effect. Removing a per-muscle lifting goal
+// makes that muscle fall back to the all-muscle goal. It returns ErrNotFound
+// when no goal is in force on that day.
+func (s *Service) ClearGoal(ctx context.Context, actor Actor, in GoalClear) (GoalView, error) {
+	set, err := loadSettings(ctx, s.q)
+	if err != nil {
+		return GoalView{}, err
+	}
+	now := s.clock.Now()
+	day := domain.DateOf(now, set.Location)
+	var dateErr error
+	if in.EffectiveFrom != "" {
+		if day, err = domain.ParseDate(in.EffectiveFrom); err != nil {
+			dateErr = err
+		}
+	}
+	g, err := domain.ValidateGoalClear(in.Metric, in.Muscle, day)
+	if dateErr != nil {
+		fields := []domain.FieldError{{Field: "effective_from", Message: dateErr.Error()}}
+		var ve *domain.ValidationError
+		if errors.As(err, &ve) {
+			fields = append(fields, ve.Fields...)
+		}
+		return GoalView{}, &domain.ValidationError{Fields: fields}
+	}
+	if err != nil {
+		return GoalView{}, err
+	}
+
+	goals, err := loadGoals(ctx, s.q)
+	if err != nil {
+		return GoalView{}, err
+	}
+	if _, ok := goalInForce(goals, g.Metric, g.Muscle, g.EffectiveFrom); !ok {
+		return GoalView{}, fmt.Errorf("%w: no %s goal is in force on %s", ErrNotFound, goalKey(g), g.EffectiveFrom)
+	}
+	return s.saveGoal(ctx, actor, g, now)
+}
+
+// saveGoal stores g, replacing a row for the same metric, muscle and
+// effective_from, and records the change. Setting and clearing goals both go
+// through here.
+func (s *Service) saveGoal(ctx context.Context, actor Actor, g domain.Goal, now time.Time) (GoalView, error) {
 	var out GoalView
-	err = s.inTx(ctx, func(q *db.Queries) error {
+	err := s.inTx(ctx, func(q *db.Queries) error {
 		goals, err := loadGoals(ctx, q)
 		if err != nil {
 			return err
@@ -160,7 +211,7 @@ func (s *Service) SetGoal(ctx context.Context, actor Actor, in GoalInput) (GoalV
 		}
 
 		muscle := sql.NullString{String: string(g.Muscle), Valid: g.Muscle != ""}
-		target := sql.NullFloat64{Float64: g.Target, Valid: g.Kind != domain.KindBeatPrevious}
+		target := sql.NullFloat64{Float64: g.Target, Valid: g.Kind != domain.KindBeatPrevious && g.Kind != domain.KindNone}
 		targetMax := sql.NullFloat64{Float64: g.TargetMax, Valid: g.Kind == domain.KindRange}
 		stamp := db.FormatTime(now)
 
@@ -183,14 +234,16 @@ func (s *Service) SetGoal(ctx context.Context, actor Actor, in GoalInput) (GoalV
 			return err
 		}
 		out = goalView(saved)
-
-		key := string(g.Metric)
-		if g.Muscle != "" {
-			key += ":" + string(g.Muscle)
-		}
-		return recordChange(ctx, q, now, actor, "goal", key, before, out)
+		return recordChange(ctx, q, now, actor, "goal", goalKey(g), before, out)
 	})
 	return out, err
+}
+
+func goalKey(g domain.Goal) string {
+	if g.Muscle != "" {
+		return string(g.Metric) + ":" + string(g.Muscle)
+	}
+	return string(g.Metric)
 }
 
 // Goals returns the goals in force today, and optionally every goal row.

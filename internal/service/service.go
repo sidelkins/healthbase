@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -21,6 +22,10 @@ import (
 
 // IngestLogRetention is how long raw ingest payloads are kept.
 const IngestLogRetention = 30 * 24 * time.Hour
+
+// ErrNotFound reports that the thing to read or change does not exist. The
+// wrapping error's message says what was missing.
+var ErrNotFound = errors.New("not found")
 
 // Actor identifies who made a change, for the change log.
 type Actor string

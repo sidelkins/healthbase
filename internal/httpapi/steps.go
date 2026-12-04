@@ -36,7 +36,7 @@ type queryStepsOutput struct {
 }
 
 func registerSteps(api huma.API, d Deps) {
-	huma.Register(api, huma.Operation{
+	huma.Register(api, protect(auth.ScopeIngest, huma.Operation{
 		OperationID: "ingestSteps",
 		Method:      http.MethodPost,
 		Path:        "/v1/ingest/steps",
@@ -44,9 +44,8 @@ func registerSteps(api huma.API, d Deps) {
 		Description: "Stores a step count for one local day from one source. Use mode total (the default) to send the " +
 			"source's running total for the day; re-sending it is harmless. Use mode delta to add steps; a re-sent delta " +
 			"is ignored. The raw request is kept in the ingest log for 30 days.",
-		Tags:     []string{tagIngest},
-		Security: requireScope(auth.ScopeIngest),
-	}, func(ctx context.Context, in *ingestStepsInput) (*ingestStepsOutput, error) {
+		Tags: []string{tagIngest},
+	}), func(ctx context.Context, in *ingestStepsInput) (*ingestStepsOutput, error) {
 		res, err := d.Service.IngestSteps(ctx, in.Body)
 		if err != nil {
 			return nil, apiError(ctx, d.Logger, err, inBody)
@@ -54,7 +53,7 @@ func registerSteps(api huma.API, d Deps) {
 		return &ingestStepsOutput{Body: res}, nil
 	})
 
-	huma.Register(api, huma.Operation{
+	huma.Register(api, protect(auth.ScopeRead, huma.Operation{
 		OperationID: "querySteps",
 		Method:      http.MethodGet,
 		Path:        "/v1/steps",
@@ -62,9 +61,8 @@ func registerSteps(api huma.API, d Deps) {
 		Description: "Returns the effective step count for every local day in the range (default: the last 7 days " +
 			"including today; at most 366 days), the count from each source, and the total and daily average. " +
 			"Use it for questions about past days; for today's progress towards the goal use getStatusToday.",
-		Tags:     []string{tagRead},
-		Security: requireScope(auth.ScopeRead),
-	}, func(ctx context.Context, in *queryStepsInput) (*queryStepsOutput, error) {
+		Tags: []string{tagRead},
+	}), func(ctx context.Context, in *queryStepsInput) (*queryStepsOutput, error) {
 		res, err := d.Service.QuerySteps(ctx, service.StepsQuery{From: in.From, To: in.To})
 		if err != nil {
 			return nil, apiError(ctx, d.Logger, err, inQuery)

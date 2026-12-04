@@ -13,9 +13,12 @@ import (
 
 const securityScheme = "bearer"
 
-// requireScope is the Security value for an operation that needs scope s.
-func requireScope(s auth.Scope) []map[string][]string {
-	return []map[string][]string{{securityScheme: {string(s)}}}
+// protect makes op require scope s and documents the 401 and 403 responses
+// the auth middleware can return.
+func protect(s auth.Scope, op huma.Operation) huma.Operation {
+	op.Security = []map[string][]string{{securityScheme: {string(s)}}}
+	op.Errors = append([]int{http.StatusUnauthorized, http.StatusForbidden}, op.Errors...)
+	return op
 }
 
 // requiredScopes returns the scopes an operation declares in its Security

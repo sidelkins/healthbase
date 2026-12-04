@@ -21,7 +21,8 @@ const (
 )
 
 // apiError converts a service error to an HTTP error: validation problems
-// become 422 with one detail per field, anything else a logged 500.
+// become 422 with one detail per field, missing things 404, and anything else
+// a logged 500.
 func apiError(ctx context.Context, logger *slog.Logger, err error, location string) error {
 	var ve *domain.ValidationError
 	if errors.As(err, &ve) {
@@ -30,6 +31,9 @@ func apiError(ctx context.Context, logger *slog.Logger, err error, location stri
 			details[i] = &huma.ErrorDetail{Location: location + "." + f.Field, Message: f.Message}
 		}
 		return huma.Error422UnprocessableEntity("validation failed", details...)
+	}
+	if errors.Is(err, service.ErrNotFound) {
+		return huma.Error404NotFound(err.Error())
 	}
 	logger.ErrorContext(ctx, "request failed", slog.Any("error", err))
 	return huma.Error500InternalServerError("internal error")

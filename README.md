@@ -139,6 +139,7 @@ field with its location (for example `body.source`).
 | `GET /v1/steps?from=&to=` | read | Daily steps for a date range (default: last 7 days) |
 | `GET /v1/goals[?history=true]` | read | Goals in force today, optionally every goal ever set |
 | `PUT /v1/goals` | admin | Set a goal from a date onwards |
+| `DELETE /v1/goals?metric=&muscle=&effective_from=` | admin | Remove a goal from a date onwards |
 | `GET /v1/settings`, `PUT /v1/settings` | admin | Time zone, week start, day end hour, source priority |
 | `GET /healthz`, `GET /v1/about` | none | Health check; version and source code link |
 
@@ -212,6 +213,9 @@ curl -s -X PUT localhost:8080/v1/goals -H "Authorization: Bearer $ADMIN" \
 
 curl -s "localhost:8080/v1/goals?history=true" -H "Authorization: Bearer $READ"
 
+# Remove the calorie goal from today; earlier days keep it.
+curl -s -X DELETE "localhost:8080/v1/goals?metric=calories_daily" -H "Authorization: Bearer $ADMIN"
+
 # Settings: send only what you want to change.
 curl -s -X PUT localhost:8080/v1/settings -H "Authorization: Bearer $ADMIN" \
   -H "Content-Type: application/json" -d '{"day_end_hour": 21, "steps_source_priority": ["apple_health"]}'
@@ -221,6 +225,12 @@ Metrics: `steps_daily` (steps), `calories_daily` (kcal), `protein_g_daily` (g)
 and `lifting_volume_weekly` (lb). Kinds: `min`, `max`, `range` (with
 `target_max`) and `beat_previous` (lifting only, no target). Setting a goal for
 the same metric, muscle and `effective_from` again replaces it.
+
+Removing a goal doesn't delete history: it records that there is no goal from
+`effective_from` on, shown in goal history as kind `none`. Goals scheduled
+after that date still take effect; to cancel one, remove it on its own date.
+Removing a per-muscle lifting goal makes that muscle use the all-muscle goal
+again. Removing a goal when none is in force returns `404`.
 
 MCP examples will be added with the MCP server.
 
@@ -265,6 +275,7 @@ must offer its source to its users; set `HEALTHBASE_SOURCE_URL` so
   - [x] `POST /v1/ingest/steps` with `total` and `delta` modes, idempotent
   - [x] Raw ingest requests logged, including rejected ones
   - [x] Goals with `effective_from` history, per-muscle overrides, validation
+  - [x] Goal removal (`DELETE /v1/goals`) that keeps earlier days' goals
   - [x] `PUT /v1/goals`, `GET /v1/goals`, `GET/PUT /v1/settings`, change log with actor
   - [x] `GET /v1/status/today` (steps), `GET /v1/steps`
   - [x] API responses validated against the generated OpenAPI spec in tests
@@ -276,7 +287,7 @@ must offer its source to its users; set `HEALTHBASE_SOURCE_URL` so
 ### Planned
 
 - [ ] **Phase 4: Lifting**: exercises and muscle mapping, seed file of ~100 lifts, sets ingest, `week-delta`, openGym adapter
-- [ ] **Phase 5: MCP server** sharing the service layer with REST, OpenAPI polish, agent and iOS Shortcut examples
+- [ ] **Phase 5: MCP server** sharing the service layer with REST (including a `clear_goal` tool), OpenAPI polish, agent and iOS Shortcut examples
 - [ ] **Phase 6: Web UI**: login, dashboard, goals with history and change log, settings, exercise mapping
 - [ ] Health Auto Export adapter for steps (waiting for a sample payload)
 

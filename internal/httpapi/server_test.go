@@ -99,12 +99,11 @@ func newTestServer(t *testing.T, health HealthChecker) *testServer {
 		}
 	}
 	for _, s := range auth.AllScopes {
-		huma.Register(api, huma.Operation{
+		huma.Register(api, protect(s, huma.Operation{
 			OperationID: "probe-" + string(s),
 			Method:      http.MethodGet,
 			Path:        "/v1/probe/" + string(s),
-			Security:    requireScope(s),
-		}, func(ctx context.Context, _ *struct{}) (*probeOut, error) {
+		}), func(ctx context.Context, _ *struct{}) (*probeOut, error) {
 			p, ok := auth.PrincipalFrom(ctx)
 			if !ok {
 				return nil, errors.New("no principal in context")
@@ -296,6 +295,7 @@ func TestEndpointScopes(t *testing.T) {
 		{http.MethodGet, "/v1/steps", nil, bearerRead, []string{bearerIngest, bearerAdmin}},
 		{http.MethodGet, "/v1/goals", nil, bearerRead, []string{bearerIngest, bearerAdmin}},
 		{http.MethodPut, "/v1/goals", goal, bearerAdmin, []string{bearerRead, bearerIngest}},
+		{http.MethodDelete, "/v1/goals?metric=steps_daily", nil, bearerAdmin, []string{bearerRead, bearerIngest}},
 		{http.MethodGet, "/v1/settings", nil, bearerAdmin, []string{bearerRead, bearerIngest}},
 		{http.MethodPut, "/v1/settings", settings, bearerAdmin, []string{bearerRead, bearerIngest}},
 	}
@@ -361,6 +361,14 @@ func TestStepsGoalAndStatus(t *testing.T) {
 	}
 }
 
+func TestClearGoalNotFound(t *testing.T) {
+	srv := newTestServer(t, fakeHealth{})
+	rec := srv.do(t, http.MethodDelete, "/v1/goals?metric=calories_daily", bearerAdmin, nil)
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "no calories_daily goal is in force on 2026-12-03") {
+		t.Fatalf("clear missing goal: %d %s", rec.Code, rec.Body)
+	}
+}
+
 func TestValidationErrors(t *testing.T) {
 	srv := newTestServer(t, fakeHealth{})
 	tests := []struct {
@@ -379,6 +387,9 @@ func TestValidationErrors(t *testing.T) {
 		{"range inverted", http.MethodPut, "/v1/goals", bearerAdmin, `{"metric":"protein_g_daily","kind":"range","target":180,"target_max":140}`, "body.target_max"},
 		{"beat_previous on steps", http.MethodPut, "/v1/goals", bearerAdmin, `{"metric":"steps_daily","kind":"beat_previous"}`, "body.kind"},
 		{"bad timezone", http.MethodPut, "/v1/settings", bearerAdmin, `{"timezone":"Mars/Base"}`, "body.timezone"},
+		{"set kind none", http.MethodPut, "/v1/goals", bearerAdmin, `{"metric":"steps_daily","kind":"none"}`, "body.kind"},
+		{"clear without metric", http.MethodDelete, "/v1/goals", bearerAdmin, nil, "query.metric"},
+		{"clear muscle on steps", http.MethodDelete, "/v1/goals?metric=steps_daily&muscle=quads", bearerAdmin, nil, "query.muscle"},
 		{"to before from", http.MethodGet, "/v1/steps?from=2026-12-03&to=2026-12-01", bearerRead, nil, "query.to"},
 	}
 	for _, tt := range tests {
@@ -528,15 +539,24 @@ func TestOpenAPISpec(t *testing.T) {
 	}
 	for path, method := range map[string]string{
 		"/healthz": "get", "/v1/about": "get", "/v1/ingest/steps": "post", "/v1/steps": "get",
-		"/v1/status/today": "get", "/v1/goals": "put", "/v1/settings": "put",
+		"/v1/status/today": "get", "/v1/goals": "delete", "/v1/settings": "put",
 	} {
 		op, ok := spec.Paths[path][method]
 		if !ok {
 			t.Errorf("spec missing %s %s", method, path)
 			continue
 		}
-		if path != "/healthz" && path != "/v1/about" && op["security"] == nil {
+		if path == "/healthz" || path == "/v1/about" {
+			continue
+		}
+		if op["security"] == nil {
 			t.Errorf("%s %s has no security requirement", method, path)
+		}
+		responses, _ := op["responses"].(map[string]any)
+		for _, code := range []string{"401", "403"} {
+			if _, ok := responses[code]; !ok {
+				t.Errorf("%s %s does not document %s", method, path, code)
+			}
 		}
 	}
 	if s := spec.Components.SecuritySchemes["bearer"]; s.Type != "http" || s.Scheme != "bearer" {

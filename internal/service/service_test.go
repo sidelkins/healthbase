@@ -558,3 +558,98 @@ func TestQuerySteps(t *testing.T) {
 		}
 	}
 }
+
+func TestClearGoal(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t, local(2026, 6, 1, 9, 0))
+	set := func(in GoalInput) {
+		t.Helper()
+		if _, err := f.svc.SetGoal(ctx, ActorUI, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(GoalInput{Metric: "steps_daily", Kind: "min", Target: ptr(10000.0)})
+	set(GoalInput{Metric: "steps_daily", Kind: "min", Target: ptr(12000.0), EffectiveFrom: "2026-09-01"})
+	set(GoalInput{Metric: "lifting_volume_weekly", Kind: "beat_previous"})
+	set(GoalInput{Metric: "lifting_volume_weekly", Kind: "min", Target: ptr(30000.0), Muscle: "quads"})
+
+	// Remove the steps goal from July 1.
+	f.clock.Set(local(2026, 7, 1, 9, 0))
+	removed, err := f.svc.ClearGoal(ctx, APIActor("boss"), GoalClear{Metric: "steps_daily"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if removed.Kind != "none" || removed.Target != nil || removed.EffectiveFrom != "2026-07-01" {
+		t.Fatalf("removal row = %s", mustJSON(t, removed))
+	}
+	st, _ := f.svc.StatusToday(ctx)
+	if st.Steps.Goal != nil || st.Steps.Kind != nil || st.StepsPerHourNeeded != nil {
+		t.Fatalf("status after removal: %s", mustJSON(t, st))
+	}
+
+	// Removing again is a 404: nothing is in force.
+	if _, err := f.svc.ClearGoal(ctx, APIActor("boss"), GoalClear{Metric: "steps_daily"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("second clear: %v, want ErrNotFound", err)
+	}
+	if _, err := f.svc.ClearGoal(ctx, ActorUI, GoalClear{Metric: "protein_g_daily"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("clear without goal: %v, want ErrNotFound", err)
+	}
+
+	// Earlier days keep their goal, and the scheduled change still happens...
+	f.clock.Set(local(2026, 8, 31, 9, 0))
+	if st, _ := f.svc.StatusToday(ctx); st.Steps.Goal != nil {
+		t.Fatalf("Aug 31 should have no goal: %s", mustJSON(t, st))
+	}
+	f.clock.Set(local(2026, 9, 1, 9, 0))
+	if st, _ := f.svc.StatusToday(ctx); st.Steps.Goal == nil || *st.Steps.Goal != 12000 {
+		t.Fatalf("scheduled goal should apply: %s", mustJSON(t, st))
+	}
+	// ...unless it is cleared on its own date, which cancels it.
+	if _, err := f.svc.ClearGoal(ctx, ActorUI, GoalClear{Metric: "steps_daily", EffectiveFrom: "2026-09-01"}); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := f.svc.StatusToday(ctx); st.Steps.Goal != nil {
+		t.Fatalf("cancelled goal still applies: %s", mustJSON(t, st))
+	}
+
+	// Removing the quads override leaves the all-muscle lifting goal.
+	if _, err := f.svc.ClearGoal(ctx, ActorUI, GoalClear{Metric: "lifting_volume_weekly", Muscle: "quads"}); err != nil {
+		t.Fatal(err)
+	}
+	gv, err := f.svc.Goals(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gv.Current) != 1 || gv.Current[0].Kind != "beat_previous" || gv.Current[0].Muscle != nil {
+		t.Fatalf("current goals = %s", mustJSON(t, gv.Current))
+	}
+	nones := 0
+	for _, g := range gv.History {
+		if g.Kind == "none" {
+			nones++
+		}
+	}
+	if len(gv.History) != 6 || nones != 3 {
+		t.Fatalf("history = %s", mustJSON(t, gv.History))
+	}
+
+	// Each removal is in the change log with the goal it removed.
+	rows, err := f.q.ListChangeLog(ctx, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var julyRemoval db.ChangeLog
+	for _, r := range rows {
+		if r.Actor == "api:boss" {
+			julyRemoval = r
+		}
+	}
+	if !strings.Contains(julyRemoval.BeforeJson.String, `"target":10000`) || !strings.Contains(julyRemoval.AfterJson.String, `"kind":"none"`) {
+		t.Fatalf("removal change log = %+v", julyRemoval)
+	}
+
+	// Validation.
+	_, err = f.svc.ClearGoal(ctx, ActorUI, GoalClear{Metric: "steps_daily", Muscle: "quads", EffectiveFrom: "soon"})
+	wantValidation(t, err, "effective_from")
+	wantValidation(t, err, "muscle")
+}

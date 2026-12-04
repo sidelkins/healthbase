@@ -350,3 +350,82 @@ func TestDecodeSettingsErrors(t *testing.T) {
 		t.Errorf("NormalizeSource = %q, %v", s, err)
 	}
 }
+
+func TestResolveGoalWithRemovals(t *testing.T) {
+	c := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	goals := []Goal{
+		{ID: 1, Metric: MetricStepsDaily, Kind: KindMin, Target: 8000, EffectiveFrom: d("2026-01-01"), CreatedAt: c},
+		{ID: 2, Metric: MetricStepsDaily, Kind: KindNone, EffectiveFrom: d("2026-03-01"), CreatedAt: c},
+		{ID: 3, Metric: MetricStepsDaily, Kind: KindMin, Target: 9000, EffectiveFrom: d("2026-05-01"), CreatedAt: c},
+		{ID: 10, Metric: MetricLiftingVolumeWeekly, Kind: KindBeatPrevious, EffectiveFrom: d("2026-01-01"), CreatedAt: c},
+		{ID: 11, Metric: MetricLiftingVolumeWeekly, Kind: KindMin, Target: 30000, Muscle: MuscleQuads, EffectiveFrom: d("2026-02-01"), CreatedAt: c},
+		{ID: 12, Metric: MetricLiftingVolumeWeekly, Kind: KindNone, Muscle: MuscleQuads, EffectiveFrom: d("2026-04-01"), CreatedAt: c},
+		{ID: 13, Metric: MetricLiftingVolumeWeekly, Kind: KindMin, Target: 20000, Muscle: MuscleChest, EffectiveFrom: d("2026-02-01"), CreatedAt: c},
+		{ID: 14, Metric: MetricLiftingVolumeWeekly, Kind: KindNone, EffectiveFrom: d("2026-06-01"), CreatedAt: c},
+	}
+	tests := []struct {
+		name   string
+		metric Metric
+		muscle Muscle
+		day    string
+		wantID int64
+	}{
+		{"before removal", MetricStepsDaily, "", "2026-02-28", 1},
+		{"removed", MetricStepsDaily, "", "2026-03-01", 0},
+		{"still removed", MetricStepsDaily, "", "2026-04-30", 0},
+		{"set again after removal", MetricStepsDaily, "", "2026-05-01", 3},
+		{"muscle override in force", MetricLiftingVolumeWeekly, MuscleQuads, "2026-03-15", 11},
+		{"removed override falls back to all-muscle goal", MetricLiftingVolumeWeekly, MuscleQuads, "2026-04-01", 10},
+		{"all-muscle goal removed, removed override has nothing to fall back to", MetricLiftingVolumeWeekly, MuscleQuads, "2026-06-01", 0},
+		{"all-muscle goal removed, other override still applies", MetricLiftingVolumeWeekly, MuscleChest, "2026-06-01", 13},
+		{"all-muscle goal removed", MetricLiftingVolumeWeekly, "", "2026-06-01", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g, ok := ResolveGoal(goals, tt.metric, tt.muscle, d(tt.day))
+			var got int64
+			if ok {
+				got = g.ID
+			}
+			if got != tt.wantID {
+				t.Errorf("resolved goal %d, want %d", got, tt.wantID)
+			}
+		})
+	}
+
+	// LatestGoal sees the removal marker itself and never falls back.
+	if g, ok := LatestGoal(goals, MetricLiftingVolumeWeekly, MuscleQuads, d("2026-04-01")); !ok || g.ID != 12 {
+		t.Errorf("LatestGoal = %d, %v; want 12", g.ID, ok)
+	}
+	if _, ok := LatestGoal(goals, MetricLiftingVolumeWeekly, MuscleBack, d("2026-04-01")); ok {
+		t.Error("LatestGoal fell back to the all-muscle goal")
+	}
+}
+
+func TestValidateGoalClear(t *testing.T) {
+	day := d("2026-12-03")
+	if g, err := ValidateGoalClear("lifting_volume_weekly", " Quads ", day); err != nil || g.Kind != KindNone || g.Muscle != MuscleQuads {
+		t.Fatalf("valid clear = %+v, %v", g, err)
+	}
+	tests := []struct {
+		metric, muscle string
+		day            Date
+		field          string
+	}{
+		{"sleep", "", day, "metric"},
+		{"steps_daily", "quads", day, "muscle"},
+		{"lifting_volume_weekly", "neck", day, "muscle"},
+		{"steps_daily", "", Date{}, "effective_from"},
+	}
+	for _, tt := range tests {
+		_, err := ValidateGoalClear(tt.metric, tt.muscle, tt.day)
+		var ve *ValidationError
+		if !errors.As(err, &ve) || ve.Fields[0].Field != tt.field {
+			t.Errorf("ValidateGoalClear(%q, %q) = %v, want error on %s", tt.metric, tt.muscle, err, tt.field)
+		}
+	}
+	// "none" can't be set directly.
+	if _, err := ValidateGoal(GoalSpec{Metric: "steps_daily", Kind: "none", EffectiveFrom: day}); err == nil || !strings.Contains(err.Error(), "clear it") {
+		t.Errorf("kind none accepted or unhelpful: %v", err)
+	}
+}

@@ -48,9 +48,13 @@ const (
 	KindMax          GoalKind = "max"           // stay at or below target
 	KindRange        GoalKind = "range"         // stay within [target, target_max]
 	KindBeatPrevious GoalKind = "beat_previous" // exceed the previous period (lifting only)
+
+	// KindNone marks a goal removed from EffectiveFrom onwards. It is stored
+	// as a row so earlier days keep their goal; it is never set directly.
+	KindNone GoalKind = "none"
 )
 
-// AllGoalKinds lists every kind.
+// AllGoalKinds lists every kind that can be set.
 var AllGoalKinds = []GoalKind{KindMin, KindMax, KindRange, KindBeatPrevious}
 
 // Muscle is a muscle group.
@@ -114,7 +118,10 @@ func ValidateGoal(spec GoalSpec) (Goal, error) {
 	if !slices.Contains(AllMetrics, metric) {
 		v.Add("metric", fmt.Sprintf("must be one of %s", joinEnum(AllMetrics)))
 	}
-	if !slices.Contains(AllGoalKinds, kind) {
+	switch {
+	case kind == KindNone:
+		v.Add("kind", "to remove a goal, clear it instead of setting kind none")
+	case !slices.Contains(AllGoalKinds, kind):
 		v.Add("kind", fmt.Sprintf("must be one of %s", joinEnum(AllGoalKinds)))
 	}
 	if kind == KindBeatPrevious && !lifting && slices.Contains(AllMetrics, metric) {
@@ -146,15 +153,7 @@ func ValidateGoal(spec GoalSpec) (Goal, error) {
 		v.Check(spec.TargetMax == nil, "target_max", "must be omitted for kind beat_previous")
 	}
 
-	muscle := Muscle(strings.ToLower(strings.TrimSpace(spec.Muscle)))
-	if muscle != "" {
-		switch {
-		case !lifting:
-			v.Add("muscle", "is only allowed for lifting_volume_weekly")
-		case !slices.Contains(AllMuscles, muscle):
-			v.Add("muscle", fmt.Sprintf("must be one of %s", joinEnum(AllMuscles)))
-		}
-	}
+	muscle := validateMuscle(&v, metric, spec.Muscle)
 	v.Check(!spec.EffectiveFrom.IsZero(), "effective_from", "is required")
 
 	if err := v.Err(); err != nil {
@@ -170,11 +169,55 @@ func ValidateGoal(spec GoalSpec) (Goal, error) {
 	return g, nil
 }
 
+// ValidateGoalClear checks a request to remove the goal for metric (and
+// muscle) from day onwards, and returns the removal marker to store.
+func ValidateGoalClear(metric, muscle string, day Date) (Goal, error) {
+	var v Validator
+	m := Metric(metric)
+	if !slices.Contains(AllMetrics, m) {
+		v.Add("metric", fmt.Sprintf("must be one of %s", joinEnum(AllMetrics)))
+	}
+	mu := validateMuscle(&v, m, muscle)
+	v.Check(!day.IsZero(), "effective_from", "is required")
+	if err := v.Err(); err != nil {
+		return Goal{}, err
+	}
+	return Goal{Metric: m, Kind: KindNone, Muscle: mu, EffectiveFrom: day}, nil
+}
+
+func validateMuscle(v *Validator, metric Metric, raw string) Muscle {
+	muscle := Muscle(strings.ToLower(strings.TrimSpace(raw)))
+	if muscle != "" {
+		switch {
+		case metric != MetricLiftingVolumeWeekly:
+			v.Add("muscle", "is only allowed for lifting_volume_weekly")
+		case !slices.Contains(AllMuscles, muscle):
+			v.Add("muscle", fmt.Sprintf("must be one of %s", joinEnum(AllMuscles)))
+		}
+	}
+	return muscle
+}
+
 // ResolveGoal returns the goal for metric (and muscle, for lifting) in force
-// on day. A muscle-specific goal takes precedence over the all-muscle goal.
-// Among goals for the same metric and muscle, the latest effective_from on or
-// before day wins.
+// on day. Among goals for the same metric and muscle, the latest
+// effective_from on or before day wins. A muscle-specific goal takes
+// precedence over the all-muscle goal; when it is missing or has been
+// removed, the all-muscle goal applies.
 func ResolveGoal(goals []Goal, metric Metric, muscle Muscle, day Date) (Goal, bool) {
+	g, ok := LatestGoal(goals, metric, muscle, day)
+	if ok && g.Kind != KindNone {
+		return g, true
+	}
+	if muscle != "" {
+		return ResolveGoal(goals, metric, "", day)
+	}
+	return Goal{}, false
+}
+
+// LatestGoal returns the newest row for exactly this metric and muscle with
+// effective_from on or before day, including removal markers and without
+// falling back to the all-muscle goal.
+func LatestGoal(goals []Goal, metric Metric, muscle Muscle, day Date) (Goal, bool) {
 	var best Goal
 	found := false
 	for _, g := range goals {
@@ -184,9 +227,6 @@ func ResolveGoal(goals []Goal, metric Metric, muscle Muscle, day Date) (Goal, bo
 		if !found || newerGoal(g, best) {
 			best, found = g, true
 		}
-	}
-	if !found && muscle != "" {
-		return ResolveGoal(goals, metric, "", day)
 	}
 	return best, found
 }
