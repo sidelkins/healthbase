@@ -45,10 +45,10 @@ type SetsIngest struct {
 
 // SetIngestItem is the outcome for one input set.
 type SetIngestItem struct {
-	ID         int64  `json:"id"`
-	ExerciseID int64  `json:"exercise_id"`
+	ID         int64  `json:"id" doc:"Id of the stored set."`
+	ExerciseID int64  `json:"exercise_id" doc:"Id of the exercise the set was stored under."`
 	Exercise   string `json:"exercise" doc:"Name of the exercise the set was stored under."`
-	Status     string `json:"status" enum:"inserted,updated,unchanged"`
+	Status     string `json:"status" enum:"inserted,updated,unchanged" doc:"Whether the set was new, changed or already stored."`
 }
 
 // SetsIngestResult is the outcome of a sets ingest.
@@ -412,15 +412,15 @@ type SetsQuery struct {
 type SetView struct {
 	ID          int64     `json:"id"`
 	PerformedAt time.Time `json:"performed_at" doc:"When the set was done, in the configured time zone."`
-	Date        string    `json:"date" format:"date"`
+	Date        string    `json:"date" format:"date" doc:"Local day the set counts towards."`
 	ExerciseID  int64     `json:"exercise_id"`
-	Exercise    string    `json:"exercise"`
-	Reps        int64     `json:"reps"`
-	WeightLb    float64   `json:"weight_lb"`
-	IsWarmup    bool      `json:"is_warmup"`
+	Exercise    string    `json:"exercise" doc:"Exercise name."`
+	Reps        int64     `json:"reps" doc:"Repetitions."`
+	WeightLb    float64   `json:"weight_lb" doc:"External load in lb."`
+	IsWarmup    bool      `json:"is_warmup" doc:"Whether it was a warm-up set; warm-ups add no volume."`
 	Volume      float64   `json:"volume" doc:"reps * weight_lb, 0 for warm-ups."`
-	Source      string    `json:"source"`
-	SessionID   *string   `json:"session_id"`
+	Source      string    `json:"source" doc:"Where the set came from."`
+	SessionID   *string   `json:"session_id" doc:"The workout the set belongs to, when the source gave one; null otherwise."`
 }
 
 // SetsRange is the sets of a date range.

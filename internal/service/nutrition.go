@@ -64,7 +64,7 @@ type NutritionIngest struct {
 // NutritionIngestItem is the outcome for one input entry.
 type NutritionIngestItem struct {
 	ID     int64  `json:"id" doc:"Id of the stored entry."`
-	Date   string `json:"date" format:"date"`
+	Date   string `json:"date" format:"date" doc:"Local day the entry counts towards."`
 	Status string `json:"status" enum:"inserted,updated,unchanged" doc:"unchanged means the entry was already stored as sent."`
 }
 
@@ -100,8 +100,8 @@ type NutritionEntry struct {
 	ProteinG   *float64  `json:"protein_g" doc:"Grams; null when the source didn't report it."`
 	CarbsG     *float64  `json:"carbs_g" doc:"Grams; null when the source didn't report it."`
 	FatG       *float64  `json:"fat_g" doc:"Grams; null when the source didn't report it."`
-	Source     string    `json:"source"`
-	ExternalID *string   `json:"external_id"`
+	Source     string    `json:"source" doc:"Where the entry came from, such as quick_add or opennutritracker."`
+	ExternalID *string   `json:"external_id" doc:"The source's own id for the entry; null when it gave none."`
 }
 
 // Macros are summed energy (kcal) and macronutrients (g).
@@ -115,8 +115,8 @@ type Macros struct {
 // NutritionDay is one day's nutrition. Values a source did not report count
 // as 0.
 type NutritionDay struct {
-	Date       string `json:"date" format:"date"`
-	EntryCount int    `json:"entry_count"`
+	Date       string `json:"date" format:"date" doc:"Local day."`
+	EntryCount int    `json:"entry_count" doc:"Entries logged that day."`
 	Macros
 	Entries []NutritionEntry `json:"entries,omitempty" doc:"The day's entries, oldest first; only with group=entry."`
 }
@@ -138,9 +138,9 @@ type NutritionQuery struct {
 
 // NutritionRange is nutrition for consecutive days.
 type NutritionRange struct {
-	From         string         `json:"from" format:"date"`
-	To           string         `json:"to" format:"date"`
-	Group        string         `json:"group" enum:"day,entry"`
+	From         string         `json:"from" format:"date" doc:"First day, inclusive."`
+	To           string         `json:"to" format:"date" doc:"Last day, inclusive."`
+	Group        string         `json:"group" enum:"day,entry" doc:"day or entry, as requested."`
 	Days         []NutritionDay `json:"days" nullable:"false" doc:"Every day in the range, oldest first, including days without entries."`
 	Total        Macros         `json:"total"`
 	DaysWithData int            `json:"days_with_data" doc:"Days with at least one entry."`

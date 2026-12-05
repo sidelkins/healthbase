@@ -26,7 +26,7 @@ type MetricStatus struct {
 // StatusToday is today's progress towards the daily goals.
 type StatusToday struct {
 	Date               string       `json:"date" format:"date" doc:"Today's local date."`
-	Timezone           string       `json:"timezone" example:"America/Chicago"`
+	Timezone           string       `json:"timezone" example:"America/Chicago" doc:"IANA time zone every date and time here is in."`
 	Now                time.Time    `json:"now" doc:"Current local time."`
 	DayEndHour         int          `json:"day_end_hour" doc:"Local hour at which the day counts as over."`
 	TimeLeftHours      float64      `json:"time_left_hours" doc:"Hours left until day_end_hour today, rounded to 2 decimals; 0 once it has passed."`

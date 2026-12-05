@@ -122,7 +122,9 @@ func registerGoals(api huma.API, d Deps) {
 		Method:      http.MethodGet,
 		Path:        "/v1/settings",
 		Summary:     "Current settings",
-		Tags:        []string{tagAdmin},
+		Description: "Returns the runtime settings: time zone, week start, day end hour, secondary muscle credit and " +
+			"steps source priority. Change them with updateSettings.",
+		Tags: []string{tagAdmin},
 	}), func(ctx context.Context, _ *struct{}) (*getSettingsOutput, error) {
 		res, err := d.Service.Settings(ctx)
 		if err != nil {

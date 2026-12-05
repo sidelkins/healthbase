@@ -28,6 +28,7 @@ import (
 	"github.com/sidelkins/healthbase/internal/config"
 	"github.com/sidelkins/healthbase/internal/db"
 	"github.com/sidelkins/healthbase/internal/httpapi"
+	"github.com/sidelkins/healthbase/internal/mcpserver"
 	"github.com/sidelkins/healthbase/internal/service"
 )
 
@@ -140,6 +141,9 @@ func serve(ctx context.Context, getenv func(string) string, logOut io.Writer) er
 			Health:    svc,
 			Version:   version,
 			SourceURL: cfg.SourceURL,
+			MCP: mcpserver.Handler(mcpserver.Deps{
+				Service: svc, Tokens: cfg.Tokens, Logger: logger, Version: version,
+			}),
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       time.Minute,

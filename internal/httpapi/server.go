@@ -31,6 +31,8 @@ type Deps struct {
 	Health    HealthChecker
 	Version   string
 	SourceURL string
+	// MCP serves /mcp when set. It does its own bearer-token auth.
+	MCP http.Handler
 }
 
 // New returns the root HTTP handler.
@@ -42,6 +44,9 @@ func New(d Deps) http.Handler {
 	registerGoals(api, d)
 	registerNutrition(api, d)
 	registerLifting(api, d)
+	if d.MCP != nil {
+		r.Handle("/mcp", d.MCP)
+	}
 	return r
 }
 
@@ -60,8 +65,15 @@ func newAPI(r chi.Router, d Deps) huma.API {
 	cfg := huma.DefaultConfig("Healthbase API", d.Version)
 	cfg.Info.Description = "Self-hosted health data aggregator. Ingests steps, nutrition and lifting data, " +
 		"holds goals, and answers \"how far am I from my goals\" questions. " +
-		"Licensed AGPL-3.0-or-later; source code: " + d.SourceURL
+		"The same capabilities are available to AI agents as MCP tools over Streamable HTTP at /mcp, with the same " +
+		"bearer tokens. Licensed AGPL-3.0-or-later; source code: " + d.SourceURL
 	cfg.Info.License = &huma.License{Name: "AGPL-3.0-or-later", Identifier: "AGPL-3.0-or-later"}
+	cfg.Tags = []*huma.Tag{
+		{Name: tagIngest, Description: "Send data in. Needs a token with the ingest scope. Every ingest path is idempotent."},
+		{Name: tagRead, Description: "Computed progress and raw data. Needs the read scope."},
+		{Name: tagAdmin, Description: "Goals, settings and exercise mappings. Needs the admin scope; changes are recorded in the change log."},
+		{Name: tagSystem, Description: "Health and service information. No token needed."},
+	}
 	cfg.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
 		securityScheme: {
 			Type:        "http",

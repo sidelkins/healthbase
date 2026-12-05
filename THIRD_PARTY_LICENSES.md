@@ -9,22 +9,31 @@ uses a license outside the AGPL-compatible allowlist in the `Makefile` (MIT,
 ISC, BSD-2-Clause, BSD-3-Clause, Apache-2.0, MPL-2.0, Zlib). Run it after
 changing dependencies and update this file.
 
-Last checked: 2026-12-03, all compatible.
+Last checked: 2026-12-05, all compatible. go-licenses can't classify the
+MIT No Attribution license of `github.com/segmentio/asm`, so the `Makefile`
+skips that module and it was checked by hand.
 
 | Module | Version | License |
 | --- | --- | --- |
 | [github.com/danielgtaylor/huma/v2](https://github.com/danielgtaylor/huma/blob/v2.41.0/LICENSE.md) | v2.41.0 | MIT |
 | [github.com/dustin/go-humanize](https://github.com/dustin/go-humanize/blob/v1.1.0/LICENSE) | v1.1.0 | MIT |
 | [github.com/go-chi/chi/v5](https://github.com/go-chi/chi/blob/v5.5.0/LICENSE) | v5.5.0 | MIT |
+| [github.com/google/jsonschema-go](https://github.com/google/jsonschema-go/blob/v0.4.3/LICENSE) | v0.4.3 | MIT |
 | [github.com/google/uuid](https://github.com/google/uuid/blob/v1.6.0/LICENSE) | v1.6.0 | BSD-3-Clause |
 | [github.com/mfridman/interpolate](https://github.com/mfridman/interpolate/blob/v0.2.0/LICENSE.txt) | v0.2.0 | MIT |
+| [github.com/modelcontextprotocol/go-sdk](https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.0/LICENSE) | v1.9.0 | Apache-2.0 for new contributions, MIT for earlier ones (both in its LICENSE) |
 | [github.com/pressly/goose/v3](https://github.com/pressly/goose/blob/v3.30.2/LICENSE) | v3.30.2 | MIT |
 | [github.com/remyoudompheng/bigfft](https://github.com/remyoudompheng/bigfft/blob/24d4a6f8daec/LICENSE) | v0.0.0-20230129092748-24d4a6f8daec | BSD-3-Clause |
+| [github.com/segmentio/asm](https://github.com/segmentio/asm/blob/v1.2.1/LICENSE) | v1.2.1 | MIT-0 (MIT No Attribution) |
+| [github.com/segmentio/encoding](https://github.com/segmentio/encoding/blob/v0.5.4/LICENSE) | v0.5.4 | MIT |
+| [github.com/yosida95/uritemplate/v3](https://github.com/yosida95/uritemplate/blob/v3.0.2/LICENSE) | v3.0.2 | BSD-3-Clause |
 | [go.uber.org/multierr](https://github.com/uber-go/multierr/blob/v1.11.0/LICENSE.txt) | v1.11.0 | MIT |
 | [golang.org/x/crypto](https://cs.opensource.google/go/x/crypto/+/v0.59.0:LICENSE) | v0.59.0 | BSD-3-Clause |
+| [golang.org/x/oauth2](https://cs.opensource.google/go/x/oauth2/+/v0.35.0:LICENSE) | v0.35.0 | BSD-3-Clause |
 | [golang.org/x/sync](https://cs.opensource.google/go/x/sync/+/v0.25.0:LICENSE) | v0.25.0 | BSD-3-Clause |
 | [golang.org/x/sys](https://cs.opensource.google/go/x/sys/+/v0.50.0:LICENSE) | v0.50.0 | BSD-3-Clause |
 | [golang.org/x/term](https://cs.opensource.google/go/x/term/+/v0.48.0:LICENSE) | v0.48.0 | BSD-3-Clause |
+| [golang.org/x/time](https://cs.opensource.google/go/x/time/+/v0.16.0:LICENSE) | v0.16.0 | BSD-3-Clause |
 | [modernc.org/libc](https://gitlab.com/cznic/libc/-/blob/v1.80.2/LICENSE) | v1.80.2 | BSD-3-Clause |
 | [modernc.org/mathutil](https://gitlab.com/cznic/mathutil/-/blob/v1.7.1/LICENSE) | v1.7.1 | BSD-3-Clause |
 | [modernc.org/memory](https://gitlab.com/cznic/memory/-/blob/v1.12.1/LICENSE) | v1.12.1 | BSD-3-Clause |

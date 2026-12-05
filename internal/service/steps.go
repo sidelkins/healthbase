@@ -37,9 +37,9 @@ type StepsIngest struct {
 
 // StepsIngestResult is the outcome of a steps ingest.
 type StepsIngestResult struct {
-	Date        string `json:"date" format:"date"`
-	Source      string `json:"source"`
-	Mode        string `json:"mode" enum:"total,delta"`
+	Date        string `json:"date" format:"date" doc:"Local day the steps were stored for."`
+	Source      string `json:"source" doc:"Normalized source name."`
+	Mode        string `json:"mode" enum:"total,delta" doc:"total or delta, as applied."`
 	SourceSteps int64  `json:"source_steps" doc:"This source's stored count for the day after the ingest."`
 	DaySteps    int64  `json:"day_steps" doc:"The day's effective count across all sources (see steps_source_priority)."`
 	Duplicate   bool   `json:"duplicate" doc:"True when this delta had already been applied, so nothing changed."`
@@ -157,12 +157,12 @@ type StepsDay struct {
 
 // StepsRange is step data for consecutive days.
 type StepsRange struct {
-	From         string     `json:"from" format:"date"`
-	To           string     `json:"to" format:"date"`
+	From         string     `json:"from" format:"date" doc:"First day, inclusive."`
+	To           string     `json:"to" format:"date" doc:"Last day, inclusive."`
 	Days         []StepsDay `json:"days" nullable:"false" doc:"Every day in the range, oldest first, including days without data."`
 	Total        int64      `json:"total" doc:"Sum of the effective daily counts."`
 	DailyAverage float64    `json:"daily_average" doc:"total divided by the number of days in the range (days without data count as 0), rounded to 1 decimal. Includes today, which may be incomplete."`
-	DaysWithData int        `json:"days_with_data"`
+	DaysWithData int        `json:"days_with_data" doc:"Days in the range with any step data."`
 }
 
 // QuerySteps returns effective daily steps for a range of local dates. The

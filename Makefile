@@ -7,6 +7,9 @@ GO_LICENSES  := github.com/google/go-licenses/v2@v2.0.1
 
 # Licenses compatible with AGPL-3.0-or-later that dependencies may use.
 ALLOWED_LICENSES := MIT,ISC,BSD-2-Clause,BSD-3-Clause,Apache-2.0,MPL-2.0,Zlib
+# Modules go-licenses cannot classify, each checked by hand (see THIRD_PARTY_LICENSES.md):
+# github.com/segmentio/asm is MIT-0 (MIT No Attribution).
+LICENSES_IGNORE := --ignore github.com/sidelkins/healthbase --ignore github.com/segmentio/asm
 
 # deploy/docker-compose.override.yml (gitignored) holds local deployment
 # details such as reverse proxy labels; it is used when present.
@@ -80,8 +83,8 @@ hashpw: deploy/.env ## Hash an admin password for HEALTHBASE_ADMIN_PASSWORD_HASH
 	$(COMPOSE) run --rm healthbased hashpw
 
 licenses: | .cache ## Fail on dependency licenses not compatible with AGPL; print the list
-	$(GO) run $(GO_LICENSES) check ./... --ignore github.com/sidelkins/healthbase --allowed_licenses=$(ALLOWED_LICENSES)
-	$(GO) run $(GO_LICENSES) report ./... --ignore github.com/sidelkins/healthbase
+	$(GO) run $(GO_LICENSES) check ./... $(LICENSES_IGNORE) --allowed_licenses=$(ALLOWED_LICENSES)
+	$(GO) run $(GO_LICENSES) report ./... $(LICENSES_IGNORE)
 
 clean: ## Remove build output and caches
 	rm -rf bin .dev .cache
