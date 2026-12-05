@@ -48,3 +48,10 @@ func (v *Validator) Err() error {
 	}
 	return &ValidationError{Fields: v.fields}
 }
+
+// NewValidationError returns a ValidationError with one problem.
+func NewValidationError(field, message string) error {
+	var v Validator
+	v.Add(field, message)
+	return v.Err()
+}

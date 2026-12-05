@@ -15,11 +15,14 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	"golang.org/x/term"
 
+	"github.com/sidelkins/healthbase/internal/adapters"
+	"github.com/sidelkins/healthbase/internal/adapters/opengym"
 	"github.com/sidelkins/healthbase/internal/auth"
 	"github.com/sidelkins/healthbase/internal/clock"
 	"github.com/sidelkins/healthbase/internal/config"
@@ -91,7 +94,8 @@ func serve(ctx context.Context, getenv func(string) string, logOut io.Writer) er
 		slog.String("default_timezone", cfg.Timezone.String()),
 		slog.Any("tokens", tokenNames),
 		slog.Bool("web_ui_login", cfg.AdminPasswordHash != ""),
-		slog.Bool("opengym", cfg.OpenGym.Enabled()))
+		slog.Bool("opengym", cfg.OpenGym.Enabled()),
+		slog.String("opengym_sync_interval", cfg.OpenGym.SyncInterval.String()))
 	if cfg.Tokens.Len() == 0 {
 		logger.Warn("HEALTHBASE_TOKENS is empty: every authenticated API call will be rejected")
 	}
@@ -110,7 +114,22 @@ func serve(ctx context.Context, getenv func(string) string, logOut io.Writer) er
 	if err := svc.EnsureDefaultSettings(ctx, cfg.Timezone); err != nil {
 		return err
 	}
+	if err := svc.EnsureSeedExercises(ctx); err != nil {
+		return err
+	}
 	go svc.RunMaintenance(ctx, time.Hour)
+
+	// Pull adapters stop when ctx is cancelled; wait for them before the
+	// database closes.
+	var background sync.WaitGroup
+	defer background.Wait()
+	if cfg.OpenGym.Enabled() {
+		client := opengym.NewClient(cfg.OpenGym.BaseURL, cfg.OpenGym.Token, nil)
+		sched := adapters.NewScheduler(svc, logger, adapters.Job{
+			Adapter: opengym.New(client, svc, logger), Interval: cfg.OpenGym.SyncInterval,
+		})
+		background.Go(func() { sched.Run(ctx) })
+	}
 
 	srv := &http.Server{
 		Addr: cfg.Listen,

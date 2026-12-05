@@ -8,9 +8,9 @@ it to send nudges like "2,000 more steps to hit 10k" or "1,400 lb more quad
 volume to beat last week": Healthbase does the math, the agents just phrase it.
 It ships as one static Go binary (`healthbased`) in a distroless container.
 
-> **Status:** early development. Steps, nutrition, goals, settings and
-> `GET /v1/status/today` work. Lifting, MCP and the web UI arrive in the next
-> phases; see the [Roadmap](#roadmap).
+> **Status:** early development. Steps, nutrition, lifting, goals, settings,
+> `GET /v1/status/today` and `GET /v1/lifting/week-delta` work. MCP and the web
+> UI arrive in the next phases; see the [Roadmap](#roadmap).
 
 ## Features
 
@@ -34,11 +34,15 @@ Available now:
 - Nutrition (kcal, protein, carbs, fat) from any source through an idempotent
   batch ingest, a quick-add endpoint for agents and shortcuts, and an
   importer for OpenNutriTracker's export (JSON or CSV)
+- Lifting sets from any source (lb or kg), with exercise names resolved through
+  aliases and about 100 common lifts mapped to muscle groups out of the box
+- Workouts pulled from a self-hosted [openGym](https://github.com/DuarteSantos8/openGym)
+- `GET /v1/lifting/week-delta`: weekly volume per muscle group against last
+  week, paced to the same point in the week, with the volume and roughly the
+  number of sets still needed to beat it
 
 Planned (see [Roadmap](#roadmap)):
 
-- Lifting sets from openGym
-- `GET /v1/lifting/week-delta` for lifting nudges
 - MCP server (Streamable HTTP) exposing the same capabilities as the REST API
 - Small admin web UI for goals, settings and exercise mapping
 
@@ -120,8 +124,8 @@ problem.
 | `HEALTHBASE_DB_PATH` | `/data/healthbase.db` | SQLite database file. |
 | `HEALTHBASE_LISTEN` | `:8080` | HTTP listen address. |
 | `HEALTHBASE_SOURCE_URL` | `https://github.com/sidelkins/healthbase` | Source code link returned by `GET /v1/about`. Point it at your fork if you run a modified version (AGPL section 13). |
-| `OPENGYM_BASE_URL` | empty | openGym API base URL. Empty disables the adapter. |
-| `OPENGYM_TOKEN` | empty | openGym API credential. |
+| `OPENGYM_BASE_URL` | empty | The address openGym is opened at, such as `https://gym.example.com`. Empty disables the adapter. Must be https, except for `localhost` or a container name on the same Docker network. |
+| `OPENGYM_TOKEN` | empty | openGym API token (`ogt_…`) with Workouts set to See. Required with `OPENGYM_BASE_URL`. |
 | `OPENGYM_SYNC_INTERVAL` | `15m` | openGym pull interval (Go duration, at least `1m`). |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |
 | `HEALTHBASE_UID`, `HEALTHBASE_GID` | `1000` | Compose only: the user the container runs as, which must own `deploy/data`. |
@@ -150,6 +154,13 @@ field with its location (for example `body.source`).
 | `POST /v1/import/opennutritracker[?prune=true]` | ingest | Import an OpenNutriTracker export (multipart field `file`) |
 | `DELETE /v1/nutrition/{id}` | ingest | Delete a nutrition entry, such as a mistaken quick add |
 | `GET /v1/nutrition?from=&to=&group=day\|entry` | read | Daily nutrition totals for a date range, optionally with entries |
+| `POST /v1/ingest/sets` | ingest | Store a batch of lifting sets from one source |
+| `GET /v1/lifting/week-delta?week=current\|previous\|YYYY-MM-DD` | read | Weekly volume per muscle group against last week |
+| `GET /v1/sets?from=&to=&exercise=` | read | Lifting sets for a date range, optionally for one exercise |
+| `GET /v1/exercises`, `GET /v1/exercises/unmapped` | read | Exercises with their muscles; those without muscles |
+| `PUT /v1/exercises/{id}/muscles` | admin | Set an exercise's primary and secondary muscle groups |
+| `POST /v1/exercises/{id}/aliases` | admin | Add another name for an exercise |
+| `GET /v1/sync` | read | When each pull adapter (openGym) last ran, and its last error |
 | `GET /v1/goals[?history=true]` | read | Goals in force today, optionally every goal ever set |
 | `PUT /v1/goals` | admin | Set a goal from a date onwards |
 | `DELETE /v1/goals?metric=&muscle=&effective_from=` | admin | Remove a goal from a date onwards |
@@ -247,6 +258,106 @@ curl -s -X POST localhost:8080/v1/import/opennutritracker \
   in Healthbase's configured time zone.
 - An export with any entry that doesn't parse is rejected as a whole, and
   nothing is stored.
+
+### Lifting
+
+A set's volume is reps × weight in lb; warm-ups are stored but add no volume.
+Each exercise has primary and secondary muscle groups (chest, back, shoulders,
+biceps, triceps, forearms, quads, hamstrings, glutes, calves, abs, traps): a
+set counts fully towards its primary muscles and `secondary_muscle_credit`
+(default 0.5) of it towards secondary ones.
+
+```sh
+# Sets from any app or script; unit is lb (default) or kg.
+curl -s -X POST localhost:8080/v1/ingest/sets \
+  -H "Authorization: Bearer $INGEST" -H "Content-Type: application/json" \
+  -d '{"source": "my_script", "unit": "kg", "sets": [
+        {"external_id": "w12-1", "exercise": "Squat", "reps": 5, "weight": 100,
+         "performed_at": "2026-12-03T18:00:00-06:00", "session_id": "w12"},
+        {"exercise": "Zercher Squat", "reps": 5, "weight": 80, "is_warmup": false}]}'
+
+# This week against last week, per muscle group (week=current, previous or a date).
+curl -s localhost:8080/v1/lifting/week-delta -H "Authorization: Bearer $READ"
+
+# Raw sets, optionally for one exercise (by name or alias).
+curl -s "localhost:8080/v1/sets?from=2026-11-24&exercise=squat" -H "Authorization: Bearer $READ"
+```
+
+One row of `week-delta`, on a Thursday night:
+
+```json
+{
+  "muscle": "quads",
+  "this_week_so_far": 4976,
+  "last_week_total": 5952.5,
+  "last_week_same_point": 5952.5,
+  "ahead_of_last_week": -976.5,
+  "needed_to_beat_last_week": 977.5,
+  "avg_volume_per_set": 1190.5,
+  "approx_sets_needed": 1,
+  "goal": {"unit": "lb", "kind": "beat_previous", "goal": 5952.5, "current": 4976, "remaining": 977.5, "met": false, "...": "..."}
+}
+```
+
+- `last_week_same_point` is last week's volume up to the same weekday and time
+  as now, so early in the week you are compared with early last week.
+  `needed_to_beat_last_week` is `max(0, last_week_total - this_week_so_far + 1)`.
+- `approx_sets_needed` divides that by your average volume per set for the
+  muscle over the 4 weeks before this one (sets where it is primary); it is
+  `null` with fewer than 3 such sets.
+- The first row, `all`, counts every set once in full, including exercises
+  without muscles.
+- Weeks start on the `week_start` setting (Monday by default) in the configured
+  time zone.
+
+Exercise names and aliases match ignoring case and extra spaces. An unknown
+name creates an exercise without muscles: its sets count only towards `all`
+until you map it.
+
+```sh
+curl -s localhost:8080/v1/exercises/unmapped -H "Authorization: Bearer $READ"
+# {"exercises":[{"id":106,"name":"Zercher Squat","aliases":[],"sets":1,"last_performed_at":"2026-12-03T07:20:00-06:00"}]}
+
+curl -s -X PUT localhost:8080/v1/exercises/106/muscles \
+  -H "Authorization: Bearer $ADMIN" -H "Content-Type: application/json" \
+  -d '{"primary": ["quads"], "secondary": ["glutes", "abs"]}'
+
+# Another name for an exercise, for sets sent later under that name.
+curl -s -X POST localhost:8080/v1/exercises/106/aliases \
+  -H "Authorization: Bearer $ADMIN" -H "Content-Type: application/json" -d '{"alias": "zercher"}'
+```
+
+The starting exercises and their muscles are in
+[`seed/exercises.json`](seed/exercises.json). Edits there apply on the next
+start to exercises without muscles; mappings made through the API are never
+overwritten.
+
+#### openGym
+
+Healthbase can pull finished workouts from a self-hosted
+[openGym](https://github.com/DuarteSantos8/openGym) server.
+
+1. In openGym, open Settings → Integrations → API tokens and make a token with
+   **Workouts** set to **See** (everything else Off). Tokens expire after 7 to
+   365 days; make a new one when it does.
+2. Set `OPENGYM_BASE_URL` to the address you open openGym at and
+   `OPENGYM_TOKEN` to the token, and restart. If both run on the same Docker
+   network, `http://<openGym API container name>:3000` works too.
+
+Every `OPENGYM_SYNC_INTERVAL` (default 15 minutes), Healthbase checks the
+profile's revision and, when it changed, reads the workouts. `GET /v1/sync`
+shows when it last ran and the last error.
+
+- Each openGym workout becomes one session. Edits in openGym update its sets,
+  and deleted workouts are removed.
+- Only completed rep sets count: each side of a one-arm set and each drop of a
+  drop set is its own set, a dumbbell exercise logged per dumbbell counts both
+  dumbbells (as openGym's own volume does), and timed, cardio and distance sets
+  are left out. Weights in kg are converted to lb.
+- Exercise names and muscles come from a copy of openGym's exercise catalogue
+  built into Healthbase, or from your own exercises' muscles in openGym. A
+  Healthbase exercise that already has muscles (the seed list, or your
+  mapping) keeps them.
 
 ### Status
 
@@ -378,10 +489,12 @@ must offer its source to its users; set `HEALTHBASE_SOURCE_URL` so
   - [x] `GET /v1/nutrition` with daily totals or entries
   - [x] Calories and protein in `GET /v1/status/today`, with `protein_g_per_hour_needed`
   - [x] GitHub Actions CI: tests, lint, license check, generated-code check, image build
-
-### In progress
-
-- [ ] **Phase 4: Lifting**: exercises and muscle mapping, seed file of ~100 lifts, sets ingest, `week-delta`, openGym adapter
+- [x] **Phase 4: Lifting**
+  - [x] Exercises with aliases and primary/secondary muscle groups; seed file of 104 common lifts
+  - [x] `POST /v1/ingest/sets` (lb or kg), idempotent; unknown names listed by `GET /v1/exercises/unmapped`
+  - [x] `PUT /v1/exercises/{id}/muscles`, `POST /v1/exercises/{id}/aliases`, `GET /v1/exercises`, `GET /v1/sets`
+  - [x] `GET /v1/lifting/week-delta` with same-point pacing, needed-to-beat and approximate sets
+  - [x] openGym pull adapter with an in-process scheduler; `GET /v1/sync`
 
 ### Planned
 
@@ -408,7 +521,8 @@ issues exist for them yet.
 - [ ] **Cronometer** CSV export importer `good first issue`: follow the
   OpenNutriTracker importer in `internal/importers/opennutritracker`.
 - [ ] **Hevy** export importer, or its API if one is available to individuals.
-- [ ] **Strong** CSV export importer `good first issue` (after phase 4).
-- [ ] **FitNotes** CSV export importer `good first issue` (after phase 4).
+- [ ] **Strong** CSV export importer `good first issue`: map rows to
+  `POST /v1/ingest/sets` like the OpenNutriTracker importer.
+- [ ] **FitNotes** CSV export importer `good first issue`.
 - [ ] **Health Connect (Android)** as the Android counterpart of the Apple
   Health route.

@@ -30,6 +30,46 @@ Last checked: 2026-12-03, all compatible.
 | [modernc.org/memory](https://gitlab.com/cznic/memory/-/blob/v1.12.1/LICENSE) | v1.12.1 | BSD-3-Clause |
 | [modernc.org/sqlite](https://gitlab.com/cznic/sqlite/-/blob/v1.64.0/LICENSE) | v1.64.0 | BSD-3-Clause (embeds SQLite, which is public domain) |
 
+## openGym exercise catalogue
+
+`internal/adapters/opengym/catalogue.json` holds the names and muscle names of
+the exercises in [openGym](https://github.com/DuarteSantos8/openGym)'s
+catalogue, extracted by `internal/adapters/opengym/gencatalogue` (the file
+records the commit). No descriptions, instructions or media are included; the
+exercise media is licensed separately and is not used. Per openGym's
+`NOTICE.md`:
+
+- Entries that came from **ExerciseDB v1** by AscendAPI, through
+  [hasaneyldrm/exercises-dataset](https://github.com/hasaneyldrm/exercises-dataset),
+  are under the MIT License, Copyright (c) 2026 Hasan Emir Yıldırım:
+
+  > Permission is hereby granted, free of charge, to any person obtaining a copy
+  > of this software and associated documentation and data files (the
+  > "Software"), to deal in the Software without restriction, including without
+  > limitation the rights to use, copy, modify, merge, publish, distribute,
+  > sublicense, and/or sell copies of the Software, and to permit persons to whom
+  > the Software is furnished to do so, subject to the following conditions:
+  >
+  > The above copyright notice and this permission notice shall be included in
+  > all copies or substantial portions of the Software.
+  >
+  > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  > IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  > FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  > AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  > LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  > SOFTWARE.
+
+- The other entries and the muscle-map corrections are openGym's own,
+  Copyright (C) 2026 Duarte Santos, under the GNU AGPL v3.0, the same license
+  family as Healthbase.
+
+The muscle vocabulary in `internal/adapters/opengym/muscles.go` follows
+openGym's `frontend/src/lib/muscles.js` (AGPL-3.0).
+
+## Other
+
 The Go standard library (including the time zone database compiled in via
 `time/tzdata`) is BSD-3-Clause. The runtime base image,
 `gcr.io/distroless/static:nonroot`, is not part of this repository and is

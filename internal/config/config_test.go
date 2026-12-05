@@ -53,7 +53,7 @@ func TestLoadValues(t *testing.T) {
 		"TZ":                             "Europe/Berlin",
 		"LOG_LEVEL":                      "DEBUG",
 		"OPENGYM_BASE_URL":               "http://opengym:8000/",
-		"OPENGYM_TOKEN":                  "t",
+		"OPENGYM_TOKEN":                  "ogt_test",
 		"OPENGYM_SYNC_INTERVAL":          "1h",
 	}))
 	if err != nil {
@@ -73,6 +73,25 @@ func TestLoadValues(t *testing.T) {
 	}
 }
 
+func TestOpenGymURL(t *testing.T) {
+	for raw, ok := range map[string]bool{
+		"https://gym.example.com":     true,
+		"https://gym.example.com/gym": true,
+		"http://localhost:3000":       true,
+		"http://127.0.0.1:3000":       true,
+		"http://[::1]:3000":           true,
+		"http://opengym-api-1:3000":   true,
+		"http://192.168.1.20:3000":    false,
+		"http://gym.example.com":      false,
+		"ftp://gym.example.com":       false,
+		"https://":                    false,
+	} {
+		if err := checkOpenGymURL(raw); (err == nil) != ok {
+			t.Errorf("checkOpenGymURL(%q) = %v", raw, err)
+		}
+	}
+}
+
 func TestLoadErrors(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -88,7 +107,10 @@ func TestLoadErrors(t *testing.T) {
 		{name: "short session secret", env: map[string]string{"HEALTHBASE_SESSION_SECRET": "short"}, wantErr: []string{"HEALTHBASE_SESSION_SECRET: must be at least"}},
 		{name: "bad interval", env: map[string]string{"OPENGYM_SYNC_INTERVAL": "soon"}, wantErr: []string{"OPENGYM_SYNC_INTERVAL"}},
 		{name: "interval too short", env: map[string]string{"OPENGYM_SYNC_INTERVAL": "5s"}, wantErr: []string{"at least 1m"}},
-		{name: "bad opengym url", env: map[string]string{"OPENGYM_BASE_URL": "opengym:8000"}, wantErr: []string{"OPENGYM_BASE_URL"}},
+		{name: "bad opengym url", env: map[string]string{"OPENGYM_BASE_URL": "opengym:8000", "OPENGYM_TOKEN": "ogt_x"}, wantErr: []string{"OPENGYM_BASE_URL"}},
+		{name: "opengym over plain http to a public host", env: map[string]string{"OPENGYM_BASE_URL": "http://gym.example.com", "OPENGYM_TOKEN": "ogt_x"}, wantErr: []string{"must use https://"}},
+		{name: "opengym without token", env: map[string]string{"OPENGYM_BASE_URL": "https://gym.example.com"}, wantErr: []string{"OPENGYM_TOKEN: required"}},
+		{name: "opengym session token", env: map[string]string{"OPENGYM_BASE_URL": "https://gym.example.com", "OPENGYM_TOKEN": "eyJhbGciOi"}, wantErr: []string{"starting with ogt_"}},
 		{name: "all errors reported together", env: map[string]string{"TZ": "Nope", "LOG_LEVEL": "loud"}, wantErr: []string{"TZ", "LOG_LEVEL"}},
 	}
 	for _, tt := range tests {

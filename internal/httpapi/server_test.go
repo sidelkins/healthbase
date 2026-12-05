@@ -78,6 +78,9 @@ func newTestServer(t *testing.T, health HealthChecker) *testServer {
 	if err := svc.EnsureDefaultSettings(context.Background(), chicago); err != nil {
 		t.Fatal(err)
 	}
+	if err := svc.EnsureSeedExercises(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 
 	d := Deps{
 		Logger:    logger,
@@ -93,6 +96,7 @@ func newTestServer(t *testing.T, health HealthChecker) *testServer {
 	registerSteps(api, d)
 	registerGoals(api, d)
 	registerNutrition(api, d)
+	registerLifting(api, d)
 
 	type probeOut struct {
 		Body struct {
@@ -320,6 +324,9 @@ func TestEndpointScopes(t *testing.T) {
 	settings := map[string]any{"day_end_hour": 21}
 	nutrition := map[string]any{"source": "x", "entries": []any{map[string]any{"calories": 100}}}
 	quick := map[string]any{"protein_g": 20}
+	sets := map[string]any{"source": "x", "sets": []any{map[string]any{"exercise": "squat", "reps": 5, "weight": 225}}}
+	muscles := map[string]any{"primary": []string{"chest"}}
+	alias := map[string]any{"alias": "flat bench"}
 	tests := []struct {
 		method, path string
 		body         any
@@ -337,6 +344,14 @@ func TestEndpointScopes(t *testing.T) {
 		{http.MethodPost, "/v1/ingest/nutrition", nutrition, bearerIngest, []string{bearerRead, bearerAdmin}},
 		{http.MethodPost, "/v1/nutrition/quick", quick, bearerIngest, []string{bearerRead, bearerAdmin}},
 		{http.MethodGet, "/v1/nutrition", nil, bearerRead, []string{bearerIngest, bearerAdmin}},
+		{http.MethodPost, "/v1/ingest/sets", sets, bearerIngest, []string{bearerRead, bearerAdmin}},
+		{http.MethodGet, "/v1/lifting/week-delta", nil, bearerRead, []string{bearerIngest, bearerAdmin}},
+		{http.MethodGet, "/v1/sets", nil, bearerRead, []string{bearerIngest, bearerAdmin}},
+		{http.MethodGet, "/v1/exercises", nil, bearerRead, []string{bearerIngest, bearerAdmin}},
+		{http.MethodGet, "/v1/exercises/unmapped", nil, bearerRead, []string{bearerIngest, bearerAdmin}},
+		{http.MethodPut, "/v1/exercises/1/muscles", muscles, bearerAdmin, []string{bearerRead, bearerIngest}},
+		{http.MethodPost, "/v1/exercises/1/aliases", alias, bearerAdmin, []string{bearerRead, bearerIngest}},
+		{http.MethodGet, "/v1/sync", nil, bearerRead, []string{bearerIngest, bearerAdmin}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
@@ -592,6 +607,8 @@ func TestOpenAPISpec(t *testing.T) {
 	for path, method := range map[string]string{
 		"/healthz": "get", "/v1/about": "get", "/v1/ingest/steps": "post", "/v1/steps": "get",
 		"/v1/status/today": "get", "/v1/goals": "delete", "/v1/settings": "put",
+		"/v1/ingest/sets": "post", "/v1/lifting/week-delta": "get", "/v1/exercises/{id}/muscles": "put",
+		"/v1/exercises/{id}/aliases": "post", "/v1/exercises/unmapped": "get", "/v1/sets": "get",
 	} {
 		op, ok := spec.Paths[path][method]
 		if !ok {

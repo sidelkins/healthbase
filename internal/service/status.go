@@ -12,12 +12,12 @@ import (
 
 // MetricStatus compares today's value of one metric with its goal.
 type MetricStatus struct {
-	Unit      string   `json:"unit" doc:"Unit of every number in this object: steps, kcal or g."`
-	Kind      *string  `json:"kind" doc:"Goal kind: min, max or range. null when no goal is set."`
+	Unit      string   `json:"unit" doc:"Unit of every number in this object: steps, kcal, g or lb."`
+	Kind      *string  `json:"kind" doc:"Goal kind: min, max, range, or beat_previous (weekly lifting only). null when no goal is set."`
 	Goal      *float64 `json:"goal" doc:"Goal target (lower bound for range). null when no goal is set."`
 	GoalMax   *float64 `json:"goal_max" doc:"Upper bound of a range goal; otherwise null."`
 	Current   float64  `json:"current" doc:"Today's value so far."`
-	Remaining *float64 `json:"remaining" doc:"How much more is needed to reach a min goal or a range's lower bound; 0 when met. null for max goals or no goal."`
+	Remaining *float64 `json:"remaining" doc:"How much more is needed to reach a min goal or a range's lower bound, or to exceed last week for beat_previous; 0 when met. null for max goals or no goal."`
 	Headroom  *float64 `json:"headroom" doc:"How much more is allowed before exceeding a max goal or a range's upper bound; 0 when over. null for min goals or no goal."`
 	Met       *bool    `json:"met" doc:"Whether the goal is currently met. null when no goal is set."`
 	Over      *bool    `json:"over" doc:"Whether current exceeds a max goal or a range's upper bound (exceeding a min goal is not over). null when no goal is set."`
@@ -124,7 +124,7 @@ func metricStatus(m domain.Metric, st domain.DailyStatus) MetricStatus {
 	kind := string(st.Kind)
 	out.Kind, out.Goal, out.Met, out.Over = &kind, &st.Goal, &st.Met, &st.Over
 	switch st.Kind {
-	case domain.KindMin:
+	case domain.KindMin, domain.KindBeatPrevious:
 		out.Remaining = &st.Remaining
 	case domain.KindMax:
 		out.Headroom = &st.Headroom
