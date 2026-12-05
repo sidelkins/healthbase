@@ -47,6 +47,9 @@ Rules that keep the three front ends (REST, MCP, web UI) consistent:
   configured time zone. Instants are stored in UTC, local dates as `YYYY-MM-DD`.
 - Every ingest path is idempotent: re-sending the same data must not create
   duplicates.
+- Anything the web UI can change, the REST API can change too, and the tests
+  in `internal/webui` check that the UI, REST and MCP leave identical rows
+  and change log entries.
 
 ## Changing the database
 
@@ -96,6 +99,24 @@ A file importer reads an export (CSV, JSON or ZIP) uploaded to
 Include a test showing that importing the same file twice changes nothing.
 
 To propose a new source, open a "New integration request" issue first.
+
+## Working on the web UI
+
+- Templates are in `internal/webui/templates`: `layout.html` plus one file
+  per page in `pages/`. Static files are in `internal/webui/static`. Both are
+  embedded in the binary.
+- Pages must work without JavaScript; htmx only enhances them. The Content
+  Security Policy forbids inline `<script>` and `style=""`, so put styles in
+  `static/style.css`.
+- Every state-changing form posts a `csrf_token` field (see the existing
+  forms) and redirects after success.
+- htmx is vendored as `static/htmx.min.js` from the npm package
+  (`htmx.org`). To update it, download the release tarball from the npm
+  registry, check it against the registry's `integrity` hash, copy
+  `package/dist/htmx.min.js`, and update the version in `layout.html` and
+  `THIRD_PARTY_LICENSES.md`.
+- The time zone list (`zones.txt`) is generated from Go's zoneinfo: run
+  `go generate ./internal/webui` after upgrading Go.
 
 ## Code conventions
 

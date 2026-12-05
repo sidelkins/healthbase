@@ -1,0 +1,58 @@
+{{define "content"}}
+{{with .Data}}
+<p><a href="/ui/exercises">← Exercises</a></p>
+<section class="card">
+  <h1>{{.Exercise.Name}}</h1>
+  <p class="muted">Primary muscles get a set's full volume; secondary ones get the secondary muscle credit (see Settings). Changes apply to every set of this exercise, past ones included.</p>
+  <form method="post" action="/ui/exercises/{{.Exercise.ID}}/muscles">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <div class="table-wrap">
+    <table class="muscles">
+      <thead><tr><th>Muscle</th><th>Primary</th><th>Secondary</th><th>Not trained</th></tr></thead>
+      <tbody>
+      {{range .Muscles}}
+        <tr>
+          <th scope="row">{{title .Muscle}}</th>
+          <td><input type="radio" name="m_{{.Muscle}}" value="primary" aria-label="{{.Muscle}} primary"{{if eq .Role "primary"}} checked{{end}}></td>
+          <td><input type="radio" name="m_{{.Muscle}}" value="secondary" aria-label="{{.Muscle}} secondary"{{if eq .Role "secondary"}} checked{{end}}></td>
+          <td><input type="radio" name="m_{{.Muscle}}" value="" aria-label="{{.Muscle}} not trained"{{if eq .Role ""}} checked{{end}}></td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    </div>
+    {{template "ferr" index .Errors "primary"}}{{template "ferr" index .Errors "secondary"}}
+    <div class="actions"><button type="submit">Save muscles</button></div>
+  </form>
+</section>
+
+<section class="card">
+  <h1>Aliases</h1>
+  <p class="muted">Other names that count as this exercise when sets arrive, ignoring case and extra spaces.</p>
+  {{if .Exercise.Aliases}}
+  <ul class="aliases">
+    {{range .Exercise.Aliases}}
+    <li>{{.}}
+      <form method="post" action="/ui/exercises/{{$.Data.Exercise.ID}}/aliases/remove">
+        <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+        <input type="hidden" name="alias" value="{{.}}">
+        <button type="submit" class="link danger" aria-label="Remove alias {{.}}">Remove</button>
+      </form>
+    </li>
+    {{end}}
+  </ul>
+  {{else}}
+  <p class="muted">None.</p>
+  {{end}}
+  <form method="post" action="/ui/exercises/{{.Exercise.ID}}/aliases" class="inline-form" novalidate>
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <div class="field">
+      <label for="alias">Add an alias</label>
+      <input id="alias" name="alias" value="{{.Alias}}" maxlength="100"{{if index .Errors "alias"}} aria-invalid="true"{{end}}>
+      {{template "ferr" index .Errors "alias"}}
+    </div>
+    <button type="submit">Add</button>
+  </form>
+</section>
+{{end}}
+{{end}}

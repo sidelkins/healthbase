@@ -1,0 +1,136 @@
+{{define "content"}}
+{{$csrf := .CSRF}}
+{{with .Data}}
+<section class="card">
+  <h1>Set a goal</h1>
+  <p class="muted">A goal applies from its start date on; earlier days keep the goal they had. Setting the same metric, muscle and date again replaces it.</p>
+  <form method="post" action="/ui/goals" class="goal-form grid-form" novalidate>
+    <input type="hidden" name="csrf_token" value="{{$csrf}}">
+    <div class="field">
+      <label for="metric">Metric</label>
+      <select id="metric" name="metric"{{if index .Errors "metric"}} aria-invalid="true"{{end}}>
+        {{range .Metrics}}<option value="{{.Value}}"{{if eq .Value $.Data.Form.Metric}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+      {{template "ferr" index .Errors "metric"}}
+    </div>
+    <div class="field lifting-only">
+      <label for="muscle">Muscle group</label>
+      <select id="muscle" name="muscle"{{if index .Errors "muscle"}} aria-invalid="true"{{end}}>
+        <option value="">All muscles</option>
+        {{range .Muscles}}<option value="{{.}}"{{if eq . $.Data.Form.Muscle}} selected{{end}}>{{title .}}</option>{{end}}
+      </select>
+      <p class="hint">Lifting only. A muscle's own goal overrides the all-muscle goal for it.</p>
+      {{template "ferr" index .Errors "muscle"}}
+    </div>
+    <div class="field">
+      <label for="kind">Kind</label>
+      <select id="kind" name="kind"{{if index .Errors "kind"}} aria-invalid="true"{{end}}>
+        {{range .Kinds}}<option value="{{.Value}}"{{if eq .Value $.Data.Form.Kind}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+      {{template "ferr" index .Errors "kind"}}
+    </div>
+    <div class="field needs-target">
+      <label for="target">Target</label>
+      <input id="target" name="target" inputmode="decimal" value="{{.Form.Target}}"{{if index .Errors "target"}} aria-invalid="true"{{end}}>
+      <p class="hint">The minimum for a range. Not used for “beat last week”.</p>
+      {{template "ferr" index .Errors "target"}}
+    </div>
+    <div class="field range-only">
+      <label for="target_max">Upper bound</label>
+      <input id="target_max" name="target_max" inputmode="decimal" value="{{.Form.TargetMax}}"{{if index .Errors "target_max"}} aria-invalid="true"{{end}}>
+      <p class="hint">Range only.</p>
+      {{template "ferr" index .Errors "target_max"}}
+    </div>
+    <div class="field">
+      <label for="effective_from">Starting</label>
+      <input id="effective_from" name="effective_from" type="date" value="{{.Form.EffectiveFrom}}"{{if index .Errors "effective_from"}} aria-invalid="true"{{end}}>
+      {{template "ferr" index .Errors "effective_from"}}
+    </div>
+    <div class="actions"><button type="submit">Save goal</button></div>
+  </form>
+</section>
+
+<section class="card">
+  <h1>Goals today</h1>
+  {{if .Current}}
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Metric</th><th>Muscle</th><th>Goal</th><th>Since</th><th></th></tr></thead>
+    <tbody>
+    {{range .Current}}
+      <tr>
+        <th scope="row">{{metric .Metric}}</th>
+        <td>{{with .Muscle}}{{title .}}{{else}}All{{end}}</td>
+        <td>{{template "goal" .}}</td>
+        <td>{{.EffectiveFrom}}</td>
+        <td class="row-actions">
+          <a href="/ui/goals?metric={{.Metric}}{{with .Muscle}}&amp;muscle={{.}}{{end}}">Edit</a>
+          <form method="post" action="/ui/goals/clear" hx-confirm="Remove this goal from today on? Earlier days keep it.">
+            <input type="hidden" name="csrf_token" value="{{$csrf}}">
+            <input type="hidden" name="metric" value="{{.Metric}}">
+            <input type="hidden" name="muscle" value="{{deref .Muscle}}">
+            <button type="submit" class="link danger">Remove</button>
+          </form>
+        </td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+  <p class="muted">No goals yet.</p>
+  {{end}}
+</section>
+
+<section class="card">
+  <h1>Goal history</h1>
+  {{if .History}}
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Metric</th><th>Muscle</th><th>Goal</th><th>From</th><th>Set</th></tr></thead>
+    <tbody>
+    {{range .History}}
+      <tr>
+        <th scope="row">{{metric .Metric}}</th>
+        <td>{{with .Muscle}}{{title .}}{{else}}All{{end}}</td>
+        <td>{{if eq .Kind "none"}}<span class="badge">removed</span>{{else}}{{template "goal" .}}{{end}}</td>
+        <td>{{.EffectiveFrom}}{{if gt .EffectiveFrom $.Data.Today}} <span class="badge">scheduled</span>{{end}}</td>
+        <td>{{time .CreatedAt}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+  <p class="muted">Nothing yet.</p>
+  {{end}}
+</section>
+
+<section class="card">
+  <h1>Recent changes</h1>
+  <p class="muted">Goals, settings and exercises, changed here (ui), through the API (api:&lt;token&gt;) or by an agent over MCP (mcp:&lt;token&gt;).</p>
+  {{if .Changes}}
+  <div class="table-wrap">
+  <table class="changes">
+    <thead><tr><th>When</th><th>Who</th><th>What</th><th>Before</th><th>After</th></tr></thead>
+    <tbody>
+    {{range .Changes}}
+      <tr>
+        <td>{{time .ChangedAt}}</td>
+        <td>{{.Actor}}</td>
+        <td>{{title .Entity}}: {{.Key}}</td>
+        <td><code>{{json .Before}}</code></td>
+        <td><code>{{json .After}}</code></td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+  <p class="muted">Nothing yet.</p>
+  {{end}}
+</section>
+{{end}}
+{{end}}
+
+{{define "goal"}}{{if eq .Kind "min"}}at least {{nump .Target}} {{.Unit}}{{else if eq .Kind "max"}}at most {{nump .Target}} {{.Unit}}{{else if eq .Kind "range"}}{{nump .Target}}–{{nump .TargetMax}} {{.Unit}}{{else if eq .Kind "beat_previous"}}beat last week{{else}}{{.Kind}}{{end}}{{end}}

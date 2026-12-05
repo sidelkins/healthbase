@@ -1,0 +1,47 @@
+{{define "content"}}
+{{with .Data}}
+{{if .Unmapped}}
+<section class="card">
+  <h1>Without muscles</h1>
+  <p class="muted">These came in under names Healthbase didn't know. Their volume only counts in the “all” row until you map them, or add the name as an alias of a known exercise.</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Exercise</th><th class="n">Sets</th><th>Last done</th><th></th></tr></thead>
+    <tbody>
+    {{range .Unmapped}}
+      <tr><th scope="row">{{.Name}}</th><td class="n">{{.Sets}}</td><td>{{timep .LastPerformedAt}}</td><td><a href="/ui/exercises/{{.ID}}">Map</a></td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+</section>
+{{end}}
+
+<section class="card">
+  <div class="card-head">
+    <h1>Exercises</h1>
+    <form method="get" action="/ui/exercises" class="search" role="search">
+      <label for="q" class="visually-hidden">Find an exercise</label>
+      <input id="q" name="q" type="search" value="{{.Query}}" placeholder="Find by name or alias">
+      <button type="submit">Find</button>
+    </form>
+  </div>
+  <p class="muted">{{len .Exercises}} of {{.Total}}{{if .Query}} matching “{{.Query}}” · <a href="/ui/exercises">show all</a>{{end}}</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Exercise</th><th>Primary</th><th>Secondary</th><th>Aliases</th></tr></thead>
+    <tbody>
+    {{range .Exercises}}
+      <tr>
+        <th scope="row"><a href="/ui/exercises/{{.ID}}">{{.Name}}</a></th>
+        <td>{{if .Primary}}{{join .Primary ", "}}{{else}}<span class="badge warn">none</span>{{end}}</td>
+        <td>{{join .Secondary ", "}}</td>
+        <td class="muted">{{join .Aliases ", "}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+</section>
+{{end}}
+{{end}}

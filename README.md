@@ -8,9 +8,9 @@ it to send nudges like "2,000 more steps to hit 10k" or "1,400 lb more quad
 volume to beat last week": Healthbase does the math, the agents just phrase it.
 It ships as one static Go binary (`healthbased`) in a distroless container.
 
-> **Status:** early development. Steps, nutrition, lifting, goals, settings,
-> the REST API and the MCP server work. The web UI arrives in the next phase;
-> see the [Roadmap](#roadmap).
+> **Status:** early development, all six planned phases are in: steps,
+> nutrition, lifting, goals, settings, the REST API, the MCP server and the web
+> UI. See the [Roadmap](#roadmap) for ideas beyond them.
 
 ## Features
 
@@ -42,10 +42,9 @@ Available now:
   number of sets still needed to beat it
 - [MCP server](#mcp) (Streamable HTTP at `/mcp`) with the same tokens and the
   same code paths as the REST API, so agents get identical numbers
-
-Planned (see [Roadmap](#roadmap)):
-
-- Small admin web UI for goals, settings and exercise mapping
+- [Web UI](#web-ui) at `/ui` for goals (with history and the change log),
+  settings and exercise mapping, plus a read-only dashboard; works on a phone
+  and without JavaScript
 
 ## Quick start
 
@@ -95,7 +94,7 @@ Then `docker compose up -d` to apply. The startup log lists the token names
 
 ### Admin password (for the web UI)
 
-The web UI arrives in phase 6, but you can set its password now:
+The [web UI](#web-ui) is off until you set a password:
 
 ```sh
 cd deploy
@@ -109,6 +108,9 @@ session secret:
 HEALTHBASE_ADMIN_PASSWORD_HASH='$argon2id$v=19$m=65536,t=3,p=4$...'
 HEALTHBASE_SESSION_SECRET=<output of: openssl rand -base64 48>
 ```
+
+Restart, then open `/ui` (for example `https://health.example.com/ui`) and log
+in with that password.
 
 ## Configuration
 
@@ -133,8 +135,8 @@ problem.
 
 Runtime settings (time zone, week start, day end hour, secondary muscle
 credit, steps source priority) are stored in the database and changed with
-`PUT /v1/settings` (and later the web UI). Every change is recorded in the
-change log.
+`PUT /v1/settings` or the web UI's Settings page. Every change is recorded in
+the change log.
 
 ## API
 
@@ -160,12 +162,15 @@ field with its location (for example `body.source`).
 | `GET /v1/sets?from=&to=&exercise=` | read | Lifting sets for a date range, optionally for one exercise |
 | `GET /v1/exercises`, `GET /v1/exercises/unmapped` | read | Exercises with their muscles; those without muscles |
 | `PUT /v1/exercises/{id}/muscles` | admin | Set an exercise's primary and secondary muscle groups |
+| `GET /v1/exercises/{id}` | read | One exercise with its aliases and muscles |
 | `POST /v1/exercises/{id}/aliases` | admin | Add another name for an exercise |
+| `DELETE /v1/exercises/{id}/aliases?alias=` | admin | Remove one of an exercise's names |
 | `GET /v1/sync` | read | When each pull adapter (openGym) last ran, and its last error |
 | `GET /v1/goals[?history=true]` | read | Goals in force today, optionally every goal ever set |
 | `PUT /v1/goals` | admin | Set a goal from a date onwards |
 | `DELETE /v1/goals?metric=&muscle=&effective_from=` | admin | Remove a goal from a date onwards |
 | `GET /v1/settings`, `PUT /v1/settings` | admin | Time zone, week start, day end hour, source priority |
+| `GET /v1/changes?limit=` | read | Latest changes to goals, settings and exercises, with who made them |
 | `GET /healthz`, `GET /v1/about` | none | Health check; version and source code link |
 | `POST /mcp` | per tool | MCP server for AI agents; see [MCP](#mcp) |
 
@@ -437,6 +442,14 @@ after that date still take effect; to cancel one, remove it on its own date.
 Removing a per-muscle lifting goal makes that muscle use the all-muscle goal
 again. Removing a goal when none is in force returns `404`.
 
+Every change to goals, settings and exercises is in the change log, with who
+made it (`ui`, `api:<token name>` or `mcp:<token name>`) and the value before
+and after:
+
+```sh
+curl -s "localhost:8080/v1/changes?limit=20" -H "Authorization: Bearer $READ"
+```
+
 ## MCP
 
 Healthbase is also an [MCP](https://modelcontextprotocol.io) server, at
@@ -520,6 +533,44 @@ curl -s localhost:8080/mcp -H "Authorization: Bearer $READ" \
 
 A real client sends `initialize` first; the server doesn't require it.
 
+## Web UI
+
+A small admin UI is served at `/ui` (and `/` redirects there) once
+`HEALTHBASE_ADMIN_PASSWORD_HASH` and `HEALTHBASE_SESSION_SECRET` are set (see
+[Admin password](#admin-password-for-the-web-ui)). It is server-rendered and
+works without JavaScript; with it, a vendored copy of
+[htmx](https://htmx.org) makes navigation and forms smoother. Nothing loads
+from a CDN.
+
+- **Dashboard** (read-only): today's steps, calories and protein against
+  their goals, with what's left, the pace needed and when food was last
+  logged; this week's lifting volume per muscle group against last week. It
+  refreshes every minute.
+- **Goals**: set a goal for any metric (and per muscle group for lifting)
+  from a start date, edit or remove current goals, the full goal history
+  including scheduled changes, and the latest change log entries.
+- **Settings**: time zone, week start, day end hour, secondary muscle credit
+  and steps source priority.
+- **Exercises**: exercises that arrived under unknown names, a searchable
+  list of all exercises, and per exercise its primary and secondary muscles
+  and aliases.
+- **Tokens**: the configured API token names and scopes (never the secrets).
+
+The UI calls the same service functions as the REST API and the MCP tools,
+so validation, goal history and the change log behave the same everywhere;
+changes made in the UI are logged as `ui`.
+
+Security: one admin password, no user accounts. The session cookie is
+signed, `HttpOnly`, `SameSite=Lax` and `Secure` when the request came over
+HTTPS (directly or with `X-Forwarded-Proto: https` from your proxy). Every
+form carries a CSRF token and cross-site form posts are refused. After 5
+failed logins from one address in 15 minutes (50 in total), logins are
+refused until the window passes; behind a reverse proxy on a private address,
+the client address is taken from `X-Forwarded-For`. A login lasts 7 days;
+logging out ends that session, and changing the password ends all of them.
+Pages are sent with a strict Content Security Policy and `Cache-Control:
+no-store`.
+
 ## Development
 
 ```sh
@@ -584,10 +635,12 @@ must offer its source to its users; set `HEALTHBASE_SOURCE_URL` so
   - [x] 11 tools calling the same service functions as REST, including `clear_goal`; each token sees only the tools its scopes allow
   - [x] Change log actor `mcp:<token name>`; smoke test over Streamable HTTP
   - [x] OpenAPI polish: tag and field descriptions; README agent setup and curl examples
-
-### Planned
-
-- [ ] **Phase 6: Web UI**: login, dashboard, goals with history and change log, settings, exercise mapping
+- [x] **Phase 6: Web UI**
+  - [x] `/ui` with `html/template` and vendored htmx, embedded in the binary; works without JavaScript and on a phone
+  - [x] Login with signed session cookies, CSRF tokens, login rate limiting, strict CSP
+  - [x] Dashboard, goals (with history and change log), settings, exercises (muscles and aliases), token list
+  - [x] Tests that a goal set in the UI, over REST and over MCP produces identical rows and change log entries
+  - [x] `GET /v1/changes`, `GET /v1/exercises/{id}` and `DELETE /v1/exercises/{id}/aliases` so REST can do everything the UI does
 
 ### Ideas / help wanted
 

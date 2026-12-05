@@ -33,21 +33,34 @@ type Deps struct {
 	SourceURL string
 	// MCP serves /mcp when set. It does its own bearer-token auth.
 	MCP http.Handler
+	// UI serves /ui when set, and / redirects to it. It does its own auth.
+	UI http.Handler
 }
 
 // New returns the root HTTP handler.
 func New(d Deps) http.Handler {
 	r := newRouter(d)
-	api := newAPI(r, d)
+	registerAll(newAPI(r, d), d)
+	if d.MCP != nil {
+		r.Handle("/mcp", d.MCP)
+	}
+	if d.UI != nil {
+		r.Mount("/ui", d.UI)
+		r.Get("/", func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "/ui/", http.StatusFound)
+		})
+	}
+	return r
+}
+
+// registerAll registers every REST operation.
+func registerAll(api huma.API, d Deps) {
 	registerSystem(api, d)
 	registerSteps(api, d)
 	registerGoals(api, d)
 	registerNutrition(api, d)
 	registerLifting(api, d)
-	if d.MCP != nil {
-		r.Handle("/mcp", d.MCP)
-	}
-	return r
+	registerChangeLog(api, d)
 }
 
 func newRouter(d Deps) chi.Router {

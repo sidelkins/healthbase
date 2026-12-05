@@ -62,6 +62,15 @@ type addAliasInput struct {
 	}
 }
 
+type removeAliasInput struct {
+	ID    int64  `path:"id" minimum:"1" doc:"Exercise id, from listExercises or listUnmappedExercises."`
+	Alias string `query:"alias" required:"true" minLength:"1" maxLength:"100" example:"flat bench" doc:"The alias to remove, matched ignoring case and extra spaces."`
+}
+
+type exerciseIDInput struct {
+	ID int64 `path:"id" minimum:"1" doc:"Exercise id, from listExercises or listUnmappedExercises."`
+}
+
 type exerciseOutput struct {
 	Body service.ExerciseView
 }
@@ -197,6 +206,39 @@ func registerLifting(api huma.API, d Deps) {
 		res, err := d.Service.AddExerciseAlias(ctx, actor(ctx), in.ID, in.Body.Alias)
 		if err != nil {
 			return nil, apiError(ctx, d.Logger, err, inBody)
+		}
+		return &exerciseOutput{Body: res}, nil
+	})
+
+	huma.Register(api, protect(auth.ScopeAdmin, huma.Operation{
+		OperationID: "removeExerciseAlias",
+		Method:      http.MethodDelete,
+		Path:        "/v1/exercises/{id}/aliases",
+		Summary:     "Remove one of an exercise's names",
+		Description: "Sets already stored keep their exercise; sets sent later under that name create a new, unmapped " +
+			"exercise. 404 when the exercise doesn't have the alias. Recorded in the change log.",
+		Tags:   []string{tagAdmin},
+		Errors: []int{http.StatusNotFound},
+	}), func(ctx context.Context, in *removeAliasInput) (*exerciseOutput, error) {
+		res, err := d.Service.RemoveExerciseAlias(ctx, actor(ctx), in.ID, in.Alias)
+		if err != nil {
+			return nil, apiError(ctx, d.Logger, err, inQuery)
+		}
+		return &exerciseOutput{Body: res}, nil
+	})
+
+	huma.Register(api, protect(auth.ScopeRead, huma.Operation{
+		OperationID: "getExercise",
+		Method:      http.MethodGet,
+		Path:        "/v1/exercises/{id}",
+		Summary:     "One exercise",
+		Description: "The exercise's name, aliases and primary and secondary muscle groups.",
+		Tags:        []string{tagRead},
+		Errors:      []int{http.StatusNotFound},
+	}), func(ctx context.Context, in *exerciseIDInput) (*exerciseOutput, error) {
+		res, err := d.Service.Exercise(ctx, in.ID)
+		if err != nil {
+			return nil, apiError(ctx, d.Logger, err, inQuery)
 		}
 		return &exerciseOutput{Body: res}, nil
 	})

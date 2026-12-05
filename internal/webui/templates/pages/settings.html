@@ -1,0 +1,44 @@
+{{define "content"}}
+{{with .Data}}
+<section class="card">
+  <h1>Settings</h1>
+  <form method="post" action="/ui/settings" class="grid-form" novalidate>
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <div class="field">
+      <label for="timezone">Time zone</label>
+      <select id="timezone" name="timezone"{{if index .Errors "timezone"}} aria-invalid="true"{{end}}>
+        {{range .Zones}}<option{{if eq . $.Data.Form.Timezone}} selected{{end}}>{{.}}</option>{{end}}
+      </select>
+      <p class="hint">Defines “today” and the week's boundaries.</p>
+      {{template "ferr" index .Errors "timezone"}}
+    </div>
+    <div class="field">
+      <label for="week_start">Week starts on</label>
+      <select id="week_start" name="week_start"{{if index .Errors "week_start"}} aria-invalid="true"{{end}}>
+        {{range .Weekdays}}<option value="{{.}}"{{if eq . $.Data.Form.WeekStart}} selected{{end}}>{{title .}}</option>{{end}}
+      </select>
+      {{template "ferr" index .Errors "week_start"}}
+    </div>
+    <div class="field">
+      <label for="day_end_hour">Day ends at (hour)</label>
+      <input id="day_end_hour" name="day_end_hour" type="number" min="1" max="24" step="1" value="{{.Form.DayEndHour}}"{{if index .Errors "day_end_hour"}} aria-invalid="true"{{end}}>
+      <p class="hint">1–24. “Time left today” and the pace needed count down to this hour.</p>
+      {{template "ferr" index .Errors "day_end_hour"}}
+    </div>
+    <div class="field">
+      <label for="secondary_muscle_credit">Secondary muscle credit</label>
+      <input id="secondary_muscle_credit" name="secondary_muscle_credit" type="number" min="0" max="1" step="0.05" value="{{.Form.SecondaryMuscleCredit}}"{{if index .Errors "secondary_muscle_credit"}} aria-invalid="true"{{end}}>
+      <p class="hint">0–1. Share of a set's volume credited to the muscles an exercise trains less.</p>
+      {{template "ferr" index .Errors "secondary_muscle_credit"}}
+    </div>
+    <div class="field wide">
+      <label for="steps_source_priority">Steps source priority</label>
+      <input id="steps_source_priority" name="steps_source_priority" value="{{.Form.StepsSourcePriority}}" placeholder="apple_health, garmin"{{if index .Errors "steps_source_priority"}} aria-invalid="true"{{end}}>
+      <p class="hint">Comma-separated, most trusted first. The first source with data for a day wins; leave empty to use the highest count.</p>
+      {{template "ferr" index .Errors "steps_source_priority"}}
+    </div>
+    <div class="actions"><button type="submit">Save settings</button></div>
+  </form>
+</section>
+{{end}}
+{{end}}
