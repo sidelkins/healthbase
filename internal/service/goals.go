@@ -34,7 +34,7 @@ type GoalView struct {
 	TargetMax     *float64  `json:"target_max" doc:"Upper bound for range goals, otherwise null."`
 	Muscle        *string   `json:"muscle" doc:"Muscle group for per-muscle lifting goals; null when the goal applies to all muscles."`
 	EffectiveFrom string    `json:"effective_from" format:"date" doc:"First local day the goal applies."`
-	CreatedAt     time.Time `json:"created_at" doc:"When this goal was last set (UTC)."`
+	CreatedAt     time.Time `json:"created_at" doc:"When this goal was last set, in the configured time zone."`
 }
 
 // GoalsView lists goals.
@@ -65,14 +65,14 @@ func goalFromRow(r db.Goal) (domain.Goal, error) {
 	}, nil
 }
 
-func goalView(g domain.Goal) GoalView {
+func goalView(g domain.Goal, loc *time.Location) GoalView {
 	v := GoalView{
 		ID:            g.ID,
 		Metric:        string(g.Metric),
 		Kind:          string(g.Kind),
 		Unit:          g.Metric.Unit(),
 		EffectiveFrom: g.EffectiveFrom.String(),
-		CreatedAt:     g.CreatedAt.UTC(),
+		CreatedAt:     g.CreatedAt.In(loc),
 	}
 	if g.Kind != domain.KindBeatPrevious && g.Kind != domain.KindNone {
 		v.Target = &g.Target
@@ -144,7 +144,7 @@ func (s *Service) SetGoal(ctx context.Context, actor Actor, in GoalInput) (GoalV
 		return GoalView{}, err
 	}
 
-	return s.saveGoal(ctx, actor, g, now)
+	return s.saveGoal(ctx, actor, g, now, set.Location)
 }
 
 // GoalClear removes a goal from a day onwards.
@@ -192,13 +192,13 @@ func (s *Service) ClearGoal(ctx context.Context, actor Actor, in GoalClear) (Goa
 	if _, ok := goalInForce(goals, g.Metric, g.Muscle, g.EffectiveFrom); !ok {
 		return GoalView{}, fmt.Errorf("%w: no %s goal is in force on %s", ErrNotFound, goalKey(g), g.EffectiveFrom)
 	}
-	return s.saveGoal(ctx, actor, g, now)
+	return s.saveGoal(ctx, actor, g, now, set.Location)
 }
 
 // saveGoal stores g, replacing a row for the same metric, muscle and
 // effective_from, and records the change. Setting and clearing goals both go
 // through here.
-func (s *Service) saveGoal(ctx context.Context, actor Actor, g domain.Goal, now time.Time) (GoalView, error) {
+func (s *Service) saveGoal(ctx context.Context, actor Actor, g domain.Goal, now time.Time, loc *time.Location) (GoalView, error) {
 	var out GoalView
 	err := s.inTx(ctx, func(q *db.Queries) error {
 		goals, err := loadGoals(ctx, q)
@@ -207,7 +207,7 @@ func (s *Service) saveGoal(ctx context.Context, actor Actor, g domain.Goal, now 
 		}
 		var before any
 		if prev, ok := goalInForce(goals, g.Metric, g.Muscle, g.EffectiveFrom); ok {
-			before = goalView(prev)
+			before = goalView(prev, loc)
 		}
 
 		muscle := sql.NullString{String: string(g.Muscle), Valid: g.Muscle != ""}
@@ -233,7 +233,7 @@ func (s *Service) saveGoal(ctx context.Context, actor Actor, g domain.Goal, now 
 		if err != nil {
 			return err
 		}
-		out = goalView(saved)
+		out = goalView(saved, loc)
 		return recordChange(ctx, q, now, actor, "goal", goalKey(g), before, out)
 	})
 	return out, err
@@ -277,13 +277,13 @@ func (s *Service) Goals(ctx context.Context, history bool) (GoalsView, error) {
 	})
 	for _, k := range keys {
 		if g, ok := goalInForce(goals, k.metric, k.muscle, today); ok {
-			out.Current = append(out.Current, goalView(g))
+			out.Current = append(out.Current, goalView(g, set.Location))
 		}
 	}
 	if history {
 		out.History = make([]GoalView, len(goals))
 		for i, g := range goals {
-			out.History[i] = goalView(g)
+			out.History[i] = goalView(g, set.Location)
 		}
 	}
 	return out, nil

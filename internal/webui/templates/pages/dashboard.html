@@ -1,0 +1,82 @@
+{{define "content"}}
+{{with .Data}}
+<div id="dashboard" hx-get="/ui/" hx-trigger="every 60s" hx-select="#dashboard" hx-swap="outerHTML" hx-push-url="false">
+<section class="card">
+  <div class="card-head">
+    <h1>Today</h1>
+    <p class="muted">{{.Status.Date}} · {{.Status.Timezone}} · {{num .Status.TimeLeftHours}} h left until {{.Status.DayEndHour}}:00</p>
+  </div>
+  <div class="metrics">
+  {{range .Metrics}}
+    <div class="metric">
+      <div class="metric-head">
+        <h2>{{.Label}}</h2>
+        {{if .Status.Kind}}{{if yes .Status.Over}}{{if deref .Status.Kind | ne "min"}}<span class="badge warn">over</span>{{end}}{{else if yes .Status.Met}}{{if deref .Status.Kind | eq "min"}}<span class="badge ok">met</span>{{else}}<span class="badge ok">on track</span>{{end}}{{end}}{{end}}
+      </div>
+      <p class="big">{{num .Status.Current}} <span class="unit">{{.Status.Unit}}</span></p>
+      <meter min="0" max="{{.Max}}" value="{{.Value}}" low="{{.Low}}" high="{{.High}}" optimum="{{.Optimum}}"></meter>
+      {{with .Status}}
+      {{if .Kind}}
+      <p class="muted">Goal: {{if deref .Kind | eq "min"}}at least {{nump .Goal}}{{else if deref .Kind | eq "max"}}at most {{nump .Goal}}{{else}}{{nump .Goal}}–{{nump .GoalMax}}{{end}} {{.Unit}}</p>
+      {{if pos .Remaining}}<p><strong>{{nump .Remaining}}</strong> {{.Unit}} to go</p>{{end}}
+      {{if .Headroom}}<p><strong>{{nump .Headroom}}</strong> {{.Unit}} left before the limit</p>{{end}}
+      {{else}}
+      <p class="muted">No goal. <a href="/ui/goals">Set one</a></p>
+      {{end}}
+      {{end}}
+    </div>
+  {{end}}
+  </div>
+  <ul class="facts">
+    {{with .Status.StepsPerHourNeeded}}<li>Steps per hour needed: <strong>{{nump .}}</strong></li>{{end}}
+    {{with .Status.ProteinPerHourNeeded}}<li>Protein per hour needed: <strong>{{nump .}} g</strong></li>{{end}}
+    {{with .Status.StepsSource}}<li>Steps from: {{.}}</li>{{end}}
+    <li>Food logged: {{.Status.NutritionEntries}} entries{{with .Status.LastNutritionAt}}, latest {{timep .}}{{end}}</li>
+  </ul>
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <h1>This week's lifting</h1>
+    <p class="muted">{{.Week.WeekStart}} to {{.Week.WeekEnd}} · volume in {{.Week.Unit}} (reps × weight) · compared with last week up to the same point</p>
+  </div>
+  <div class="table-wrap">
+  <table class="week">
+    <thead><tr><th>Muscle</th><th class="n">This week</th><th class="bar"></th><th class="n">Last week so far</th><th class="n">Ahead</th><th class="n">Last week total</th><th class="n">To beat it</th><th class="n">≈ Sets</th></tr></thead>
+    <tbody>
+    {{range .WeekRows}}
+      <tr{{if eq .Muscle "all"}} class="total"{{end}}>
+        <th scope="row">{{title .Muscle}}</th>
+        <td class="n">{{num .ThisWeekSoFar}}</td>
+        <td class="bar"><meter min="0" max="{{.Max}}" value="{{.ThisWeekSoFar}}" low="{{.LastWeekTotal}}" optimum="{{.Max}}"></meter></td>
+        <td class="n">{{num .LastWeekSamePoint}}</td>
+        <td class="n {{if gt .AheadOfLastWeek 0.0}}pos{{else if lt .AheadOfLastWeek 0.0}}neg{{end}}">{{signed .AheadOfLastWeek}}</td>
+        <td class="n">{{num .LastWeekTotal}}</td>
+        <td class="n">{{if eq .NeededToBeatLastWeek 0.0}}<span class="badge ok">beaten</span>{{else}}{{num .NeededToBeatLastWeek}}{{end}}</td>
+        <td class="n">{{intp .ApproxSetsNeeded}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{if .Week.UnmappedExercises}}
+  <p class="alert">Not counted per muscle yet: {{join .Week.UnmappedExercises ", "}}. <a href="/ui/exercises">Map them to muscles</a>.</p>
+  {{end}}
+</section>
+
+{{if .Sync}}
+<section class="card">
+  <h1>Sync</h1>
+  <table>
+    <thead><tr><th>Source</th><th>Last success</th><th>Last error</th></tr></thead>
+    <tbody>
+    {{range .Sync}}
+      <tr><th scope="row">{{.Adapter}}</th><td>{{timep .LastSuccessAt}}</td><td>{{if .LastError}}{{timep .LastErrorAt}}: {{deref .LastError}}{{else}}—{{end}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}
+</div>
+{{end}}
+{{end}}

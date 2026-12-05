@@ -92,11 +92,7 @@ func newTestServer(t *testing.T, health HealthChecker) *testServer {
 	}
 	r := newRouter(d)
 	api := newAPI(r, d)
-	registerSystem(api, d)
-	registerSteps(api, d)
-	registerGoals(api, d)
-	registerNutrition(api, d)
-	registerLifting(api, d)
+	registerAll(api, d)
 
 	type probeOut struct {
 		Body struct {
@@ -351,6 +347,9 @@ func TestEndpointScopes(t *testing.T) {
 		{http.MethodGet, "/v1/exercises/unmapped", nil, bearerRead, []string{bearerIngest, bearerAdmin}},
 		{http.MethodPut, "/v1/exercises/1/muscles", muscles, bearerAdmin, []string{bearerRead, bearerIngest}},
 		{http.MethodPost, "/v1/exercises/1/aliases", alias, bearerAdmin, []string{bearerRead, bearerIngest}},
+		{http.MethodDelete, "/v1/exercises/1/aliases?alias=flat%20bench", nil, bearerAdmin, []string{bearerRead, bearerIngest}},
+		{http.MethodGet, "/v1/exercises/1", nil, bearerRead, []string{bearerIngest, bearerAdmin}},
+		{http.MethodGet, "/v1/changes", nil, bearerRead, []string{bearerIngest, bearerAdmin}},
 		{http.MethodGet, "/v1/sync", nil, bearerRead, []string{bearerIngest, bearerAdmin}},
 	}
 	for _, tt := range tests {

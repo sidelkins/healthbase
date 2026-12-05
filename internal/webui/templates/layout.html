@@ -1,0 +1,40 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"historyCacheSize":0,"refreshOnHistoryMiss":true,"responseHandling":[{"code":"204","swap":false},{"code":"...","swap":true}]}'>
+<title>{{.Title}} · Healthbase</title>
+<link rel="icon" href="/ui/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/ui/static/style.css?v={{.Version}}">
+<script src="/ui/static/htmx.min.js?v=2.0.11" defer></script>
+</head>
+<body hx-boost="true">
+<header class="top">
+  <a class="brand" href="/ui/">Healthbase</a>
+  {{if .LoggedIn}}
+  <nav>
+    <a href="/ui/"{{if eq .Nav "dashboard"}} aria-current="page"{{end}}>Dashboard</a>
+    <a href="/ui/goals"{{if eq .Nav "goals"}} aria-current="page"{{end}}>Goals</a>
+    <a href="/ui/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}>Settings</a>
+    <a href="/ui/exercises"{{if eq .Nav "exercises"}} aria-current="page"{{end}}>Exercises</a>
+    <a href="/ui/tokens"{{if eq .Nav "tokens"}} aria-current="page"{{end}}>Tokens</a>
+  </nav>
+  <form method="post" action="/ui/logout" class="logout">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <button type="submit" class="link">Log out</button>
+  </form>
+  {{end}}
+</header>
+<main id="main">
+  {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+  {{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
+  {{template "content" .}}
+</main>
+<footer>
+  Healthbase {{.Version}} · AGPL-3.0-or-later · {{if .SourceURL}}<a href="{{.SourceURL}}" rel="noopener">source code</a>{{end}}
+</footer>
+</body>
+</html>{{end}}
+
+{{define "ferr"}}{{if .}}<p class="field-error">{{.}}</p>{{end}}{{end}}

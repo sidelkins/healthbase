@@ -4,8 +4,11 @@ package httpapi
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/sidelkins/healthbase/internal/service"
 )
@@ -89,4 +92,45 @@ func TestLiftingFlow(t *testing.T) {
 	if st := decode[struct{ Adapters []service.SyncStatus }](t, rec); rec.Code != http.StatusOK || len(st.Adapters) != 0 {
 		t.Errorf("sync: %d %s", rec.Code, rec.Body)
 	}
+}
+
+func TestExerciseAliasesAndChangeLog(t *testing.T) {
+	srv := newTestServer(t, fakeHealth{})
+	rec := srv.do(t, http.MethodPost, "/v1/exercises/1/aliases", bearerAdmin, `{"alias":"My Lift"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("add alias: %d %s", rec.Code, rec.Body)
+	}
+	rec = srv.do(t, http.MethodGet, "/v1/exercises/1", bearerRead, nil)
+	if ex := decode[service.ExerciseView](t, rec); rec.Code != http.StatusOK || !slices.Contains(ex.Aliases, "My Lift") {
+		t.Fatalf("get: %d %s", rec.Code, rec.Body)
+	}
+	rec = srv.do(t, http.MethodDelete, "/v1/exercises/1/aliases?alias=my%20%20lift", bearerAdmin, nil)
+	if ex := decode[service.ExerciseView](t, rec); rec.Code != http.StatusOK || slices.Contains(ex.Aliases, "My Lift") {
+		t.Fatalf("remove: %d %s", rec.Code, rec.Body)
+	}
+	if rec = srv.do(t, http.MethodDelete, "/v1/exercises/1/aliases?alias=my%20lift", bearerAdmin, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("removing a missing alias: %d %s", rec.Code, rec.Body)
+	}
+	if rec = srv.do(t, http.MethodGet, "/v1/exercises/99999", bearerRead, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("missing exercise: %d", rec.Code)
+	}
+
+	rec = srv.do(t, http.MethodGet, "/v1/changes?limit=1", bearerRead, nil)
+	res := decode[struct{ Changes []service.ChangeEntry }](t, rec)
+	if rec.Code != http.StatusOK || len(res.Changes) != 1 {
+		t.Fatalf("changes: %d %s", rec.Code, rec.Body)
+	}
+	c := res.Changes[0]
+	if c.Actor != "api:boss" || c.Entity != "exercise_aliases" || !strings.Contains(string(c.Before), "My Lift") ||
+		strings.Contains(string(c.After), "My Lift") || zoneOffset(c.ChangedAt) != -6*3600 {
+		t.Errorf("latest change = %+v (before %s, after %s)", c, c.Before, c.After)
+	}
+	if rec = srv.do(t, http.MethodGet, "/v1/changes", bearerRead, nil); len(decode[struct{ Changes []service.ChangeEntry }](t, rec).Changes) != 2 {
+		t.Errorf("all changes: %s", rec.Body)
+	}
+}
+
+func zoneOffset(t time.Time) int {
+	_, off := t.Zone()
+	return off
 }

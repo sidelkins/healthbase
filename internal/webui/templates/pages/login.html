@@ -1,0 +1,13 @@
+{{define "content"}}
+<section class="card narrow">
+  <h1>Log in</h1>
+  <form method="post" action="/ui/login">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <input type="hidden" name="next" value="{{.Data.Next}}">
+    <input type="text" name="username" value="admin" autocomplete="username" hidden>
+    <label for="password">Admin password</label>
+    <input id="password" type="password" name="password" autocomplete="current-password" required autofocus>
+    <button type="submit">Log in</button>
+  </form>
+</section>
+{{end}}

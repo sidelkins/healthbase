@@ -30,6 +30,7 @@ import (
 	"github.com/sidelkins/healthbase/internal/httpapi"
 	"github.com/sidelkins/healthbase/internal/mcpserver"
 	"github.com/sidelkins/healthbase/internal/service"
+	"github.com/sidelkins/healthbase/internal/webui"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -143,6 +144,10 @@ func serve(ctx context.Context, getenv func(string) string, logOut io.Writer) er
 			SourceURL: cfg.SourceURL,
 			MCP: mcpserver.Handler(mcpserver.Deps{
 				Service: svc, Tokens: cfg.Tokens, Logger: logger, Version: version,
+			}),
+			UI: webui.Handler(webui.Deps{
+				Service: svc, Tokens: cfg.Tokens, PasswordHash: cfg.AdminPasswordHash, SessionSecret: cfg.SessionSecret,
+				Clock: clock.Real{}, Logger: logger, Version: version, SourceURL: cfg.SourceURL,
 			}),
 		}),
 		ReadHeaderTimeout: 10 * time.Second,

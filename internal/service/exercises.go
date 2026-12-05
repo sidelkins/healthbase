@@ -430,3 +430,48 @@ func (s *Service) AddExerciseAlias(ctx context.Context, actor Actor, id int64, a
 
 // errNoRows reports whether err is sql.ErrNoRows.
 func errNoRows(err error) bool { return errors.Is(err, sql.ErrNoRows) }
+
+// Exercise returns one exercise.
+func (s *Service) Exercise(ctx context.Context, id int64) (ExerciseView, error) {
+	idx, err := loadExerciseIndex(ctx, s.q)
+	if err != nil {
+		return ExerciseView{}, err
+	}
+	if _, ok := idx.byID[id]; !ok {
+		return ExerciseView{}, fmt.Errorf("%w: no exercise with id %d", ErrNotFound, id)
+	}
+	return idx.view(id), nil
+}
+
+// RemoveExerciseAlias removes one of an exercise's aliases, matched ignoring
+// case and extra spaces. Sets already stored keep their exercise; sets sent
+// later under that name create a new, unmapped exercise.
+func (s *Service) RemoveExerciseAlias(ctx context.Context, actor Actor, id int64, alias string) (ExerciseView, error) {
+	var out ExerciseView
+	err := s.inTx(ctx, func(q *db.Queries) error {
+		idx, err := loadExerciseIndex(ctx, q)
+		if err != nil {
+			return err
+		}
+		if _, ok := idx.byID[id]; !ok {
+			return fmt.Errorf("%w: no exercise with id %d", ErrNotFound, id)
+		}
+		before := idx.view(id)
+		key := domain.ExerciseKey(alias)
+		kept := slices.DeleteFunc(slices.Clone(idx.aliases[id]), func(a string) bool { return domain.ExerciseKey(a) == key })
+		if len(kept) == len(idx.aliases[id]) {
+			return fmt.Errorf("%w: exercise %d has no alias %q", ErrNotFound, id, alias)
+		}
+		raw, err := json.Marshal(nonNil(kept))
+		if err != nil {
+			return fmt.Errorf("encode aliases: %w", err)
+		}
+		if err := q.SetExerciseAliases(ctx, db.SetExerciseAliasesParams{AliasesJson: string(raw), ID: id}); err != nil {
+			return fmt.Errorf("store aliases: %w", err)
+		}
+		idx.aliases[id] = kept
+		out = idx.view(id)
+		return recordChange(ctx, q, s.clock.Now(), actor, "exercise_aliases", before.Name, before.Aliases, out.Aliases)
+	})
+	return out, err
+}
