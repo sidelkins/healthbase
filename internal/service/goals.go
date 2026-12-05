@@ -27,13 +27,13 @@ type GoalInput struct {
 // GoalView is a stored goal.
 type GoalView struct {
 	ID            int64     `json:"id"`
-	Metric        string    `json:"metric"`
+	Metric        string    `json:"metric" doc:"steps_daily, calories_daily, protein_g_daily or lifting_volume_weekly."`
 	Kind          string    `json:"kind" doc:"min, max, range or beat_previous. In history, none marks a goal removed from effective_from."`
 	Unit          string    `json:"unit" doc:"Unit of target and target_max: steps, kcal, g or lb."`
 	Target        *float64  `json:"target" doc:"null for beat_previous and none."`
 	TargetMax     *float64  `json:"target_max" doc:"Upper bound for range goals, otherwise null."`
 	Muscle        *string   `json:"muscle" doc:"Muscle group for per-muscle lifting goals; null when the goal applies to all muscles."`
-	EffectiveFrom string    `json:"effective_from" format:"date"`
+	EffectiveFrom string    `json:"effective_from" format:"date" doc:"First local day the goal applies."`
 	CreatedAt     time.Time `json:"created_at" doc:"When this goal was last set (UTC)."`
 }
 

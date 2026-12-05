@@ -9,8 +9,8 @@ volume to beat last week": Healthbase does the math, the agents just phrase it.
 It ships as one static Go binary (`healthbased`) in a distroless container.
 
 > **Status:** early development. Steps, nutrition, lifting, goals, settings,
-> `GET /v1/status/today` and `GET /v1/lifting/week-delta` work. MCP and the web
-> UI arrive in the next phases; see the [Roadmap](#roadmap).
+> the REST API and the MCP server work. The web UI arrives in the next phase;
+> see the [Roadmap](#roadmap).
 
 ## Features
 
@@ -40,10 +40,11 @@ Available now:
 - `GET /v1/lifting/week-delta`: weekly volume per muscle group against last
   week, paced to the same point in the week, with the volume and roughly the
   number of sets still needed to beat it
+- [MCP server](#mcp) (Streamable HTTP at `/mcp`) with the same tokens and the
+  same code paths as the REST API, so agents get identical numbers
 
 Planned (see [Roadmap](#roadmap)):
 
-- MCP server (Streamable HTTP) exposing the same capabilities as the REST API
 - Small admin web UI for goals, settings and exercise mapping
 
 ## Quick start
@@ -166,6 +167,7 @@ field with its location (for example `body.source`).
 | `DELETE /v1/goals?metric=&muscle=&effective_from=` | admin | Remove a goal from a date onwards |
 | `GET /v1/settings`, `PUT /v1/settings` | admin | Time zone, week start, day end hour, source priority |
 | `GET /healthz`, `GET /v1/about` | none | Health check; version and source code link |
+| `POST /mcp` | per tool | MCP server for AI agents; see [MCP](#mcp) |
 
 The examples below assume the port is published on `localhost:8080` and the
 tokens are in `$INGEST`, `$READ` and `$ADMIN`.
@@ -193,7 +195,8 @@ curl -s -X POST localhost:8080/v1/ingest/steps \
 To send Apple Health steps from an iPhone, follow
 [docs/ios-shortcut.md](docs/ios-shortcut.md). It sets up an iOS Shortcuts
 automation that posts the day's total a few times a day; no extra app is
-needed.
+needed. Each run sends the same body as the curl example above:
+`{"steps": <today's total>, "source": "apple_health", "mode": "total"}`.
 
 ### Nutrition
 
@@ -434,7 +437,88 @@ after that date still take effect; to cancel one, remove it on its own date.
 Removing a per-muscle lifting goal makes that muscle use the all-muscle goal
 again. Removing a goal when none is in force returns `404`.
 
-MCP examples will be added with the MCP server.
+## MCP
+
+Healthbase is also an [MCP](https://modelcontextprotocol.io) server, at
+`/mcp` on the same port, using the Streamable HTTP transport. It is stateless
+(no session to keep) and answers with plain JSON. It takes the same
+`Authorization: Bearer <secret>` tokens as the REST API, and a token is only
+shown the tools its scopes allow. Every tool calls the same service code as the
+matching REST endpoint, so the numbers always agree, and changes to goals and
+exercise mappings are recorded in the change log as `mcp:<token name>`.
+
+| Tool | Scope | Same as |
+| --- | --- | --- |
+| `get_status_today` | read | `GET /v1/status/today` |
+| `get_lifting_week_delta` | read | `GET /v1/lifting/week-delta` |
+| `get_goals` | read | `GET /v1/goals` |
+| `query_steps` | read | `GET /v1/steps` |
+| `query_nutrition` | read | `GET /v1/nutrition` |
+| `query_sets` | read | `GET /v1/sets` |
+| `list_unmapped_exercises` | read | `GET /v1/exercises/unmapped` |
+| `quick_add_nutrition` | ingest | `POST /v1/nutrition/quick` |
+| `set_goal` | admin | `PUT /v1/goals` |
+| `clear_goal` | admin | `DELETE /v1/goals` |
+| `map_exercise_muscles` | admin | `PUT /v1/exercises/{id}/muscles` |
+
+Tool descriptions are written for the model: what each returns, in which
+units, and when to use it. Invalid arguments come back as a tool error naming
+the field, such as `invalid arguments (target_max: must be greater than or
+equal to target)`, so the agent can correct itself.
+
+### Connecting an agent
+
+Create a token for the agent. A `read` token is enough for nudges; add
+`ingest` to let it log food, and `admin` only if it should change goals or
+exercise mappings.
+
+```sh
+openssl rand -hex 32
+# HEALTHBASE_TOKENS=...;agent:read,ingest:<secret>
+```
+
+Then give your agent, whichever model or framework it uses, either of these:
+
+- **MCP**: the URL `https://health.example.com/mcp` with the header
+  `Authorization: Bearer <secret>`. Many clients take a JSON entry along these
+  lines; check your client's documentation for its exact format:
+
+  ```json
+  {
+    "mcpServers": {
+      "healthbase": {
+        "type": "http",
+        "url": "https://health.example.com/mcp",
+        "headers": { "Authorization": "Bearer <secret>" }
+      }
+    }
+  }
+  ```
+
+- **OpenAPI**, for agents that call REST APIs from a spec:
+  `https://health.example.com/openapi.json` (or `/openapi-3.0.json` for tools
+  that don't read OpenAPI 3.1), with the same bearer header.
+
+A system prompt along these lines works well: *"Call get_status_today and
+get_lifting_week_delta. Report the computed numbers rather than doing your own
+arithmetic, and nudge me about whatever is furthest behind."* The server also
+sends similar guidance to clients as its MCP instructions.
+
+### Trying it with curl
+
+```sh
+# Which tools this token can call.
+curl -s localhost:8080/mcp -H "Authorization: Bearer $READ" \
+  -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+
+# Call a tool; the result is in result.structuredContent (and as text in result.content).
+curl -s localhost:8080/mcp -H "Authorization: Bearer $READ" \
+  -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_status_today","arguments":{}}}'
+```
+
+A real client sends `initialize` first; the server doesn't require it.
 
 ## Development
 
@@ -495,10 +579,14 @@ must offer its source to its users; set `HEALTHBASE_SOURCE_URL` so
   - [x] `PUT /v1/exercises/{id}/muscles`, `POST /v1/exercises/{id}/aliases`, `GET /v1/exercises`, `GET /v1/sets`
   - [x] `GET /v1/lifting/week-delta` with same-point pacing, needed-to-beat and approximate sets
   - [x] openGym pull adapter with an in-process scheduler; `GET /v1/sync`
+- [x] **Phase 5: MCP**
+  - [x] MCP server over Streamable HTTP at `/mcp` (official Go SDK), stateless, same bearer tokens
+  - [x] 11 tools calling the same service functions as REST, including `clear_goal`; each token sees only the tools its scopes allow
+  - [x] Change log actor `mcp:<token name>`; smoke test over Streamable HTTP
+  - [x] OpenAPI polish: tag and field descriptions; README agent setup and curl examples
 
 ### Planned
 
-- [ ] **Phase 5: MCP server** sharing the service layer with REST (including a `clear_goal` tool), OpenAPI polish, agent and iOS Shortcut examples
 - [ ] **Phase 6: Web UI**: login, dashboard, goals with history and change log, settings, exercise mapping
 
 ### Ideas / help wanted

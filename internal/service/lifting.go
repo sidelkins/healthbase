@@ -37,12 +37,12 @@ type MuscleWeekDelta struct {
 type WeekDeltaView struct {
 	WeekStart             string            `json:"week_start" format:"date" doc:"First day of the week."`
 	WeekEnd               string            `json:"week_end" format:"date" doc:"Last day of the week."`
-	Timezone              string            `json:"timezone"`
+	Timezone              string            `json:"timezone" doc:"IANA time zone the week boundaries are in."`
 	ComparedAt            time.Time         `json:"compared_at" doc:"The moment this_week_so_far runs to: now, or the end of the week once it is over."`
 	LastWeekComparedAt    time.Time         `json:"last_week_compared_at" doc:"The same point in the previous week, which last_week_same_point runs to."`
 	Complete              bool              `json:"complete" doc:"Whether the week is over."`
-	Unit                  string            `json:"unit" example:"lb"`
-	SecondaryMuscleCredit float64           `json:"secondary_muscle_credit"`
+	Unit                  string            `json:"unit" example:"lb" doc:"Unit of every volume: lb (reps x weight)."`
+	SecondaryMuscleCredit float64           `json:"secondary_muscle_credit" doc:"Share (0-1) of a set's volume credited to its secondary muscles."`
 	Rows                  []MuscleWeekDelta `json:"rows" nullable:"false" doc:"The all row first, then each muscle group in a fixed order."`
 	UnmappedExercises     []string          `json:"unmapped_exercises" nullable:"false" doc:"Exercises done this week or last that have no muscles. Their volume is only in the all row until they are mapped."`
 }

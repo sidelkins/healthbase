@@ -15,13 +15,13 @@ import (
 
 // ImportResult is the outcome of a file import.
 type ImportResult struct {
-	Source                string  `json:"source"`
+	Source                string  `json:"source" doc:"Source the entries are stored under."`
 	Format                string  `json:"format" doc:"The kind of file read: json or csv."`
 	DayStartOffsetMinutes int     `json:"day_start_offset_minutes" doc:"The app's \"day starts at\" setting, in minutes after midnight, used to assign entries to days. 0 when the file doesn't say."`
 	Entries               int     `json:"entries" doc:"Entries in the file. An id repeated in the file counts once (the first entry wins)."`
 	From                  *string `json:"from" format:"date" doc:"First day with an entry in the file; null when it has none."`
 	To                    *string `json:"to" format:"date" doc:"Last day with an entry in the file; null when it has none."`
-	Inserted              int     `json:"inserted"`
+	Inserted              int     `json:"inserted" doc:"Entries new to Healthbase."`
 	Updated               int     `json:"updated" doc:"Entries edited in the app since they were last imported."`
 	Unchanged             int     `json:"unchanged" doc:"Entries already imported as they are; importing the same file again only increases this."`
 	Deleted               int     `json:"deleted" doc:"Stored entries from this source that the file no longer holds (only with prune)."`

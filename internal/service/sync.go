@@ -16,7 +16,7 @@ const maxSyncErrorLen = 500
 
 // SyncStatus is the state of one pull adapter.
 type SyncStatus struct {
-	Adapter       string     `json:"adapter" example:"opengym"`
+	Adapter       string     `json:"adapter" example:"opengym" doc:"Pull adapter name, such as opengym."`
 	LastAttemptAt *time.Time `json:"last_attempt_at" doc:"When a sync last started; null before the first."`
 	LastSuccessAt *time.Time `json:"last_success_at" doc:"When a sync last finished without error; null before the first."`
 	LastErrorAt   *time.Time `json:"last_error_at" doc:"When a sync last failed; null if none has."`
